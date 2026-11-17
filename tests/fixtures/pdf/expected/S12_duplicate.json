@@ -1,0 +1,90 @@
+{
+  "template": "basic",
+  "status": "parsed",
+  "parse_error_code": null,
+  "parse_confidence": "medium",
+  "results": [
+    {
+      "indicator_code": "HCT",
+      "raw_value": "42.5",
+      "value": "42.5",
+      "unit": "%",
+      "ref_min": "39.0",
+      "ref_max": "49.0",
+      "ref_text": "39.0-49.0",
+      "ref_sex": null,
+      "measured_at": "2026-11-10",
+      "parse_confidence": "high",
+      "needs_review": false,
+      "is_confirmed_by_user": false,
+      "source": "parser"
+    },
+    {
+      "indicator_code": "HGB",
+      "raw_value": "132.5",
+      "value": "132.5",
+      "unit": "г/л",
+      "ref_min": "120.0",
+      "ref_max": "150.0",
+      "ref_text": "120.0-150.0",
+      "ref_sex": null,
+      "measured_at": "2026-11-10",
+      "parse_confidence": "high",
+      "needs_review": false,
+      "is_confirmed_by_user": false,
+      "source": "parser"
+    },
+    {
+      "indicator_code": "RBC",
+      "raw_value": "4.52",
+      "value": "4.52",
+      "unit": "10^12/л",
+      "ref_min": "3.8",
+      "ref_max": "5.1",
+      "ref_text": "3.8-5.1",
+      "ref_sex": null,
+      "measured_at": "2026-11-10",
+      "parse_confidence": "high",
+      "needs_review": false,
+      "is_confirmed_by_user": false,
+      "source": "parser"
+    },
+    {
+      "indicator_code": "PLT",
+      "raw_value": "250",
+      "value": "250",
+      "unit": "10^9/л",
+      "ref_min": "180.0",
+      "ref_max": "320.0",
+      "ref_text": "180.0-320.0",
+      "ref_sex": null,
+      "measured_at": "2026-11-10",
+      "parse_confidence": "high",
+      "needs_review": false,
+      "is_confirmed_by_user": false,
+      "source": "parser"
+    },
+    {
+      "indicator_code": "WBC",
+      "raw_value": "6.2",
+      "value": "6.2",
+      "unit": "10^9/л",
+      "ref_min": "4.0",
+      "ref_max": "9.0",
+      "ref_text": "4.0-9.0",
+      "ref_sex": null,
+      "measured_at": "2026-11-10",
+      "parse_confidence": "high",
+      "needs_review": false,
+      "is_confirmed_by_user": false,
+      "source": "parser"
+    }
+  ],
+  "warnings": [
+    {
+      "code": "duplicate_indicator",
+      "indicator": "HGB",
+      "page": 1
+    }
+  ]
+}

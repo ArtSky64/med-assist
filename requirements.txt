@@ -1,0 +1,9 @@
+fastapi>=0.115,<1
+uvicorn>=0.34,<1
+pydantic>=2.10,<3
+pydantic-settings>=2.7,<3
+python-multipart>=0.0.22,<1
+PyMuPDF>=1.26.7,<2
+SQLAlchemy>=2.0,<2.1
+psycopg[binary]>=3.2,<4
+minio>=7.2,<8

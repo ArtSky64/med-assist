@@ -1,0 +1,8 @@
+{
+  "template": "basic",
+  "status": "failed",
+  "parse_error_code": "PARSE_NO_INDICATORS",
+  "parse_confidence": null,
+  "results": [],
+  "warnings": []
+}

@@ -1,0 +1,60 @@
+{
+  "template": "basic",
+  "status": "parsed",
+  "parse_error_code": null,
+  "parse_confidence": "low",
+  "results": [
+    {
+      "indicator_code": "HGB",
+      "raw_value": "132.5",
+      "value": "132.5",
+      "unit": "г/л",
+      "ref_min": "120.0",
+      "ref_max": "150.0",
+      "ref_text": "120.0-150.0",
+      "ref_sex": null,
+      "measured_at": "2026-11-10",
+      "parse_confidence": "high",
+      "needs_review": false,
+      "is_confirmed_by_user": false,
+      "source": "parser"
+    },
+    {
+      "indicator_code": "RBC",
+      "raw_value": "4.52",
+      "value": "4.52",
+      "unit": "10^12/л",
+      "ref_min": "3.8",
+      "ref_max": "5.1",
+      "ref_text": "3.8-5.1",
+      "ref_sex": null,
+      "measured_at": "2026-11-10",
+      "parse_confidence": "high",
+      "needs_review": false,
+      "is_confirmed_by_user": false,
+      "source": "parser"
+    },
+    {
+      "indicator_code": "WBC",
+      "raw_value": "6.2",
+      "value": "6.2",
+      "unit": "10^9/л",
+      "ref_min": "4.0",
+      "ref_max": "9.0",
+      "ref_text": "4.0-9.0",
+      "ref_sex": null,
+      "measured_at": "2026-11-10",
+      "parse_confidence": "high",
+      "needs_review": false,
+      "is_confirmed_by_user": false,
+      "source": "parser"
+    }
+  ],
+  "warnings": [
+    {
+      "code": "low_coverage",
+      "indicator": null,
+      "page": null
+    }
+  ]
+}
