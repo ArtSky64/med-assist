@@ -1,9 +1,9 @@
 from datetime import date, datetime
 from decimal import Decimal
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 Template = Literal["basic", "extended"]
 Confidence = Literal["high", "medium", "low"]
@@ -13,6 +13,8 @@ WarningCode = Literal[
     "missing_value", "negative_value", "bounded_value", "sex_reference_pending",
     "invalid_reference", "low_coverage",
 ]
+ValidityStatus = Literal["valid", "expiring", "expired", "unknown"]
+DeviationStatus = Literal["below", "above", "in_range", "unknown"]
 
 
 class ParseWarning(BaseModel):
@@ -49,3 +51,94 @@ class ParseResult(BaseModel):
 class UploadResult(BaseModel):
     document_id: UUID
     parsing: ParseResult
+
+
+class LabResultResponse(BaseModel):
+    id: UUID
+    document_id: UUID
+    indicator_code: str
+    raw_value: str | None = None
+    value: Decimal | None = None
+    unit: str | None = None
+    ref_min: Decimal | None = None
+    ref_max: Decimal | None = None
+    ref_text: str | None = None
+    ref_sex: str | None = None
+    measured_at: date | datetime | None = None
+    parse_confidence: Confidence | None = None
+    needs_review: bool = True
+    is_confirmed_by_user: bool = False
+    source: Literal["parser", "manual"] = "parser"
+    created_at: datetime | None = None
+    updated_at: datetime | None = None
+
+
+class LabResultUpdate(BaseModel):
+    value: Decimal | None = None
+    unit: str | None = None
+    ref_min: Decimal | None = None
+    ref_max: Decimal | None = None
+    ref_sex: str | None = None
+
+
+class LabResultManualCreate(BaseModel):
+    indicator_code: str = Field(..., min_length=1, max_length=64)
+    raw_value: str | None = None
+    value: Decimal | None = None
+    unit: str | None = None
+    ref_min: Decimal | None = None
+    ref_max: Decimal | None = None
+    ref_text: str | None = None
+    ref_sex: str | None = None
+    measured_at: date | None = None
+
+
+class DocumentItem(BaseModel):
+    id: UUID
+    document_type: str = "oak"
+    title: str | None = None
+    file_name: str
+    file_size_bytes: int
+    mime_type: str = "application/pdf"
+    parse_status: DocumentStatus
+    parse_error_code: str | None = None
+    parse_warnings: list[dict[str, Any]] = Field(default_factory=list)
+    date_issued: date | None = None
+    expires_at: date | None = None
+    validity_status: ValidityStatus = "unknown"
+    created_at: datetime
+    updated_at: datetime | None = None
+
+
+class DocumentListResponse(BaseModel):
+    items: list[DocumentItem]
+    total: int
+    limit: int
+    offset: int
+
+
+class ConfirmResponse(BaseModel):
+    document_id: UUID
+    confirmed_count: int
+
+
+class DoctorQuestionResponse(BaseModel):
+    id: UUID
+    question_text: str
+    reason: str
+    generated_by: Literal["template", "qwen"] = "template"
+    document_id: UUID | None = None
+    medical_event_id: UUID | None = None
+    created_at: datetime | None = None
+
+
+class MedicalEventRecord(BaseModel):
+    id: UUID
+    user_id: str
+    event_type: Literal["surgery", "hospitalization", "vaccination", "chronic_condition", "other"]
+    title: str
+    description: str | None = None
+    event_date: date
+    facility_name: str | None = None
+    doctor_name: str | None = None
+    is_significant: bool = False

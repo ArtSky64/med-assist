@@ -32,6 +32,52 @@ class DocumentRepository(Protocol):
         If stale_before is set, also require created_at < stale_before in the same write.
         """
 
+    def list_documents(
+        self, *, owner_id: str, limit: int = 50, offset: int = 0,
+    ) -> tuple[list[dict], int]:
+        ...
+
+    def get_document(self, *, document_id: UUID, owner_id: str) -> dict | None:
+        ...
+
+    def get_document_results(self, *, document_id: UUID, owner_id: str) -> list[dict] | None:
+        ...
+
+    def update_lab_result(
+        self, *, result_id: UUID, owner_id: str, updates: dict,
+    ) -> dict | None:
+        ...
+
+    def confirm_document_results(self, *, document_id: UUID, owner_id: str) -> int | None:
+        ...
+
+    def add_manual_result(
+        self, *, document_id: UUID, owner_id: str, result_data: dict,
+    ) -> dict | None | Literal["duplicate"]:
+        ...
+
+    def delete_document(self, *, document_id: UUID, owner_id: str) -> str | None:
+        ...
+
+    def delete_account(self, *, owner_id: str) -> list[str] | None:
+        ...
+
+    def get_medical_events(
+        self, *, owner_id: str, significant_only: bool = False,
+    ) -> list[dict]:
+        ...
+
+    def get_questions_for_documents(
+        self, *, owner_id: str, document_ids: list[UUID],
+    ) -> list[dict]:
+        ...
+
+    def save_doctor_questions(self, *, owner_id: str, questions: list[dict]) -> None:
+        ...
+
+    def anonymize_audit_log(self, *, owner_id: str) -> None:
+        ...
+
 
 def expire_stale_processing(
     repository: DocumentRepository, *, document_id: UUID, owner_id: str,

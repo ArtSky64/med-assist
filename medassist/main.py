@@ -15,6 +15,7 @@ from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from medassist.config import Settings, get_settings
+from medassist.documents_router import create_documents_router
 from medassist.integration import DocumentRepository, FileStorage, MinioStorage
 from medassist.parser import ALIASES, MAX_BYTES, InvalidPDF, extract_pages, parse_pages
 from medassist.schemas import ParseResult, Template, UploadResult
@@ -94,8 +95,17 @@ def create_app(
     app.add_middleware(UploadBodyLimit)
     app.add_middleware(
         CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=True,
-        allow_methods=["POST"], allow_headers=["Authorization", "Content-Type"],
+        allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type"],
     )
+
+    docs_router = create_documents_router(
+        get_owner=authenticate or current_owner,
+        get_repository=lambda: repository,
+        get_storage=lambda: storage,
+        get_audit=lambda: audit,
+    )
+    app.include_router(docs_router)
 
     @app.post(
         UPLOAD_PATH, response_model=UploadResult, status_code=201,
