@@ -14,11 +14,13 @@ from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from medassist.config import Settings, get_settings
+from medassist.config import Settings, get_settings, make_session_factory
 from medassist.documents_router import create_documents_router
 from medassist.integration import DocumentRepository, FileStorage, MinioStorage
 from medassist.parser import ALIASES, MAX_BYTES, InvalidPDF, extract_pages, parse_pages
+from medassist.qwen import QwenQuestionRefiner
 from medassist.schemas import ParseResult, Template, UploadResult
+from medassist.search import CatalogSearch, create_search_router
 from medassist.security import AuditAction, AuditLog, AuditOutcome, RateLimiter
 
 logger = logging.getLogger(__name__)
@@ -78,6 +80,7 @@ def create_app(
     storage: FileStorage | None = None,
     audit: AuditLog | None = None,
     aliases: Mapping[str, str] = ALIASES,
+    catalog_search: CatalogSearch | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     if repository is not None and storage is None:
@@ -104,8 +107,14 @@ def create_app(
         get_repository=lambda: repository,
         get_storage=lambda: storage,
         get_audit=lambda: audit,
+        qwen=QwenQuestionRefiner(settings) if settings.qwen_enabled else None,
     )
     app.include_router(docs_router)
+    app.include_router(create_search_router(
+        get_owner=authenticate or current_owner,
+        catalog_search=catalog_search or CatalogSearch(make_session_factory(settings), settings),
+        settings=settings,
+    ))
 
     @app.post(
         UPLOAD_PATH, response_model=UploadResult, status_code=201,

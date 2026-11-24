@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from medassist import main
 from medassist.config import Settings
+from medassist.deficiency_rules import REFERENCE_RULES
 from medassist.integration import expire_stale_processing
 from medassist.parser import MAX_BYTES
 from medassist.security import AuditLog
@@ -44,6 +45,75 @@ def upload(client, pdf=None, mime="application/pdf", **data):
     if pdf is None:
         pdf = render(CASES[0])
     return client.post("/documents/upload", files={"file": ("fixture.pdf", pdf, mime)}, data=data)
+
+
+def test_conspect_compares_confirmed_result_using_selected_reference(client):
+    case = next(case for case in CASES if case.name == "S11_sex_references")
+    response = upload(client, pdf=render(case))
+    assert response.status_code == 201
+    document_id = response.json()["document_id"]
+    document_path = f"/documents/{document_id}"
+    params = {"document_ids": document_id}
+
+    results = client.get(f"{document_path}/results")
+    assert results.status_code == 200
+    hgb = next(row for row in results.json() if row["indicator_code"] == "HGB")
+    assert hgb["ref_min"] is None and hgb["ref_max"] is None
+    assert client.post(f"{document_path}/confirm").status_code == 200
+    insights = client.get("/insights/me")
+    assert insights.status_code == 200
+    insight = next(row for row in insights.json() if row["id"] == hgb["id"])
+    assert insight["status"] == "unknown" and insight["rule"] is None
+    questions = client.get("/conspect/questions", params=params)
+    assert questions.status_code == 200
+    assert all("HGB" not in question["reason"] for question in questions.json())
+
+    updated = client.put(
+        f"/lab-results/{hgb['id']}",
+        json={"value": "125", "ref_sex": "M", "ref_min": "130", "ref_max": "170"},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["is_confirmed_by_user"] is False
+    questions = client.get("/conspect/questions", params=params)
+    assert questions.status_code == 200
+    assert all("HGB" not in question["reason"] for question in questions.json())
+
+    assert client.post(f"{document_path}/confirm").status_code == 200
+    insights = client.get("/insights/me")
+    assert insights.status_code == 200
+    insight = next(row for row in insights.json() if row["id"] == hgb["id"])
+    assert insight["status"] == "below"
+    assert insight["rule"]["id"] == str(REFERENCE_RULES["HGB"]["id"])
+    questions = client.get("/conspect/questions", params=params)
+    assert questions.status_code == 200
+    assert any("HGB" in question["reason"] for question in questions.json())
+    pdf = client.get("/conspect/pdf", params=params)
+    assert pdf.status_code == 200
+    with pymupdf.open(stream=pdf.content, filetype="pdf") as document:
+        rendered = "\n".join(page.get_text() for page in document)
+    assert "130 – 170" in rendered
+    assert "Ниже нормы" in rendered
+
+
+def test_conspect_pdf_uses_edited_bounds(client):
+    uploaded = upload(client)
+    assert uploaded.status_code == 201
+    document_id = uploaded.json()["document_id"]
+    document_path = f"/documents/{document_id}"
+    results = client.get(f"{document_path}/results")
+    assert results.status_code == 200
+    hgb = next(row for row in results.json() if row["indicator_code"] == "HGB")
+    updated = client.put(
+        f"/lab-results/{hgb['id']}", json={"ref_min": None, "ref_max": "100"},
+    )
+    assert updated.status_code == 200
+    assert client.post(f"{document_path}/confirm").status_code == 200
+    response = client.get("/conspect/pdf", params={"document_ids": document_id})
+    assert response.status_code == 200
+    with pymupdf.open(stream=response.content, filetype="pdf") as document:
+        rendered = " ".join(" ".join(page.get_text().split()) for page in document)
+    assert "<= 100" in rendered
+    assert "Выше нормы" in rendered
 
 
 def test_upload_commits_rows_for_authenticated_owner_and_creates_new_id(client, dependencies):

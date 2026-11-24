@@ -1,8 +1,9 @@
 import os
-from decimal import Decimal
 from io import BytesIO
 from pathlib import Path
+from typing import Literal
 from uuid import UUID, uuid4
+from xml.sax.saxutils import escape
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
@@ -11,29 +12,9 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
-from medassist.schemas import DeviationStatus, DoctorQuestionResponse
-
-
-def get_deviation(
-    value: Decimal | None, ref_min: Decimal | None, ref_max: Decimal | None
-) -> DeviationStatus:
-    if value is None:
-        return "unknown"
-    if ref_min is not None and ref_max is not None:
-        if value < ref_min:
-            return "below"
-        if value > ref_max:
-            return "above"
-        return "in_range"
-    if ref_min is not None:
-        if value < ref_min:
-            return "below"
-        return "in_range"
-    if ref_max is not None:
-        if value > ref_max:
-            return "above"
-        return "in_range"
-    return "unknown"
+from medassist.insights_service import find_deficiency_rule, get_deviation
+from medassist.question_service import QuestionRefiner, generate_doctor_question
+from medassist.schemas import DoctorQuestionContext, DoctorQuestionResponse, DoctorQuestionRule
 
 
 def generate_questions(
@@ -41,12 +22,15 @@ def generate_questions(
     documents: list[dict],
     results: list[dict],
     medical_events: list[dict],
+    rules_by_code: dict[str, list[dict]] | None = None,
+    refine_question: QuestionRefiner | None = None,
 ) -> list[DoctorQuestionResponse]:
     questions: list[DoctorQuestionResponse] = []
     seen_texts: set[str] = set()
 
     def add_question(
-        text: str, reason: str, doc_id: UUID | None = None, event_id: UUID | None = None
+        text: str, reason: str, doc_id: UUID | None = None, event_id: UUID | None = None,
+        generated_by: Literal["template", "qwen"] = "template",
     ):
         clean_text = text.strip()
         if len(clean_text) > 500:
@@ -58,7 +42,7 @@ def generate_questions(
                     id=uuid4(),
                     question_text=clean_text,
                     reason=reason,
-                    generated_by="template",
+                    generated_by=generated_by,
                     document_id=doc_id,
                     medical_event_id=event_id,
                 )
@@ -72,45 +56,32 @@ def generate_questions(
             continue
         rmin = res.get("ref_min")
         rmax = res.get("ref_max")
+        lower_label = rmin if rmin is not None else "—"
+        upper_label = rmax if rmax is not None else "—"
         code = str(res.get("indicator_code", "")).upper()
         unit = res.get("unit") or ""
-        dev = get_deviation(val, rmin, rmax)
+        dev = get_deviation(res)
         doc_id = res.get("document_id")
 
-        if dev == "below":
-            if code in {"HGB", "HEMOGLOBIN"}:
-                add_question(
-                    f"Уровень гемоглобина понижен ({val} {unit}). Стоит ли проверить обмен железа "
-                    f"(ферритин, сывороточное железо)?",
-                    "Показатель гемоглобина (HGB) ниже нормы",
-                    doc_id=doc_id,
-                )
-            elif code in {"FERRITIN", "FER"}:
-                add_question(
-                    f"Уровень ферритина понижен ({val} {unit}). Указывает ли это на латентный "
-                    f"дефицит железа?",
-                    "Показатель ферритина ниже нормы",
-                    doc_id=doc_id,
-                )
-            elif code in {"B12", "VITAMIN_B12"}:
-                add_question(
-                    f"Уровень витамина B12 ниже нормы ({val} {unit}). Требуется ли коррекция дефицита?",
-                    "Показатель витамина B12 ниже нормы",
-                    doc_id=doc_id,
-                )
-            elif code in {"VITAMIN_D", "VIT_D", "VITD"}:
-                add_question(
-                    f"Уровень витамина D ниже нормы ({val} {unit}). Рекомендуется ли приём витамина D3?",
-                    "Показатель витамина D ниже нормы",
-                    doc_id=doc_id,
-                )
-            else:
-                add_question(
-                    f"Показатель {code} ниже референсного интервала ({val} {unit} при норме "
-                    f"{rmin or '—'}..{rmax or '—'}). Требуется ли дополнительное обследование?",
-                    f"Показатель {code} ниже референса",
-                    doc_id=doc_id,
-                )
+        rule = find_deficiency_rule(res, rules_by_code or {})
+        if rule:
+            context = DoctorQuestionContext(
+                indicator_code=res["indicator_code"], value=val, unit=unit,
+                ref_min=rmin, ref_max=rmax, rule=DoctorQuestionRule.model_validate(rule),
+            )
+            draft = generate_doctor_question(
+                context, refine=refine_question, document_id=doc_id,
+            )
+            add_question(
+                draft.question_text, draft.reason, doc_id=doc_id, generated_by=draft.generated_by,
+            )
+        elif dev == "below":
+            add_question(
+                f"Показатель {code} ниже референсного интервала ({val} {unit} при норме "
+                f"{lower_label}..{upper_label}). Требуется ли дополнительное обследование?",
+                f"Показатель {code} ниже референса",
+                doc_id=doc_id,
+            )
         elif dev == "above":
             if code in {"WBC", "LEUKOCYTES"}:
                 add_question(
@@ -122,7 +93,7 @@ def generate_questions(
             else:
                 add_question(
                     f"Показатель {code} выше референсного интервала ({val} {unit} при норме "
-                    f"{rmin or '—'}..{rmax or '—'}). Имеет ли это клиническое значение?",
+                    f"{lower_label}..{upper_label}). Имеет ли это клиническое значение?",
                     f"Показатель {code} выше референса",
                     doc_id=doc_id,
                 )
@@ -328,7 +299,7 @@ def render_conspect_pdf(
     story.append(Spacer(1, 10))
 
     story.append(Paragraph("2. Подтверждённые результаты анализов", h2_style))
-    confirmed_results = [r for r in results if r.get("is_confirmed_by_user")]
+    confirmed_results = [r for r in results if r.get("is_confirmed_by_user") is True]
     if confirmed_results:
         res_rows = [
             [
@@ -344,18 +315,16 @@ def render_conspect_pdf(
             val_str = str(val) if val is not None else str(r.get("raw_value") or "—")
             rmin = r.get("ref_min")
             rmax = r.get("ref_max")
-            ref_str = r.get("ref_text")
-            if not ref_str:
-                if rmin is not None and rmax is not None:
-                    ref_str = f"{rmin} – {rmax}"
-                elif rmin is not None:
-                    ref_str = f">= {rmin}"
-                elif rmax is not None:
-                    ref_str = f"<= {rmax}"
-                else:
-                    ref_str = "—"
+            if rmin is not None and rmax is not None:
+                ref_str = f"{rmin} – {rmax}"
+            elif rmin is not None:
+                ref_str = f">= {rmin}"
+            elif rmax is not None:
+                ref_str = f"<= {rmax}"
+            else:
+                ref_str = str(r.get("ref_text") or "—")
 
-            dev = get_deviation(val, rmin, rmax)
+            dev = get_deviation(r)
             dev_labels = {
                 "below": "Ниже нормы (↓)",
                 "above": "Выше нормы (↑)",
@@ -434,10 +403,10 @@ def render_conspect_pdf(
     story.append(Paragraph("4. Рекомендуемые вопросы к врачу", h2_style))
     if questions:
         for idx, q in enumerate(questions, start=1):
-            q_text = f"<b>{idx}. {q.question_text}</b>"
+            q_text = f"<b>{idx}. {escape(q.question_text)}</b>"
             story.append(Paragraph(q_text, body_style))
             if q.reason:
-                r_text = f"<i>Основание: {q.reason}</i>"
+                r_text = f"<i>Основание: {escape(q.reason)}</i>"
                 story.append(
                     Paragraph(
                         r_text,

@@ -24,6 +24,7 @@ class MemoryDocuments:
         self.result_id_map: dict[UUID, tuple[UUID, str]] = {}
         self.medical_events: list[dict] = []
         self.doctor_questions: list[dict] = []
+        self.deficiency_rules: list[dict] = []
         self.finishes: list[ParseResult | None] = []
 
     def create_processing(
@@ -110,6 +111,19 @@ class MemoryDocuments:
             return None
         return [
             dict(r) for (d_id, _), r in self.results.items() if d_id == document_id
+        ]
+
+    def list_confirmed_results(self, *, owner_id: str) -> list[dict]:
+        return [
+            dict(row) for (document_id, _), row in self.results.items()
+            if self.docs.get(document_id, {}).get("owner_id") == owner_id
+            and row.get("is_confirmed_by_user") is True
+        ]
+
+    def list_deficiency_rules(self, *, indicator_codes: set[str]) -> list[dict]:
+        return [
+            dict(rule) for rule in self.deficiency_rules
+            if rule["indicator_code"] in indicator_codes and rule.get("is_active", True)
         ]
 
     def update_lab_result(

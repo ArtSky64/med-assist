@@ -6,12 +6,15 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from medassist.conspect_service import generate_questions, render_conspect_pdf
+from medassist.insights_service import get_insights, load_deficiency_rules
 from medassist.integration import DocumentRepository, FileStorage, expire_stale_processing
+from medassist.qwen import QwenQuestionRefiner
 from medassist.schemas import (
     ConfirmResponse,
     DoctorQuestionResponse,
     DocumentItem,
     DocumentListResponse,
+    InsightResponse,
     LabResultManualCreate,
     LabResultResponse,
     LabResultUpdate,
@@ -28,6 +31,7 @@ def create_documents_router(
     get_repository: Callable[..., DocumentRepository | None],
     get_storage: Callable[..., FileStorage | None],
     get_audit: Callable[..., AuditLog | None],
+    qwen: QwenQuestionRefiner | None = None,
 ) -> APIRouter:
     router = APIRouter(tags=["documents", "results", "conspect"])
 
@@ -37,6 +41,19 @@ def create_documents_router(
         if repo is None:
             raise HTTPException(503, "Хранилище данных недоступно")
         return repo
+
+    @router.get("/insights/me", response_model=list[InsightResponse])
+    def list_my_insights(
+        owner_id: Annotated[str, Depends(get_owner)],
+        repo: Annotated[DocumentRepository, Depends(require_repository)],
+    ) -> list[InsightResponse]:
+        if not owner_id:
+            raise HTTPException(401, "Требуется аутентификация")
+        try:
+            return get_insights(repo, owner_id=owner_id)
+        except Exception as exc:
+            logger.error("Could not load insights")
+            raise HTTPException(503, "Не удалось получить отклонения") from exc
 
     @router.get("/documents", response_model=DocumentListResponse)
     def list_documents(
@@ -293,32 +310,43 @@ def create_documents_router(
         events = repo.get_medical_events(owner_id=owner_id, significant_only=True)
         return docs, all_results, events
 
+    def build_conspect_questions(
+        docs: list[dict],
+        results: list[dict],
+        events: list[dict],
+        owner_id: str,
+        repo: DocumentRepository,
+        audit: AuditLog | None,
+    ) -> list[DoctorQuestionResponse]:
+        rules = load_deficiency_rules(repo, results)
+        return generate_questions(
+            documents=docs, results=results, medical_events=events, rules_by_code=rules,
+            refine_question=qwen.for_conspect(owner_id=owner_id, audit=audit) if qwen else None,
+        )
+
     @router.get("/conspect/questions", response_model=list[DoctorQuestionResponse])
     def get_conspect_questions(
         owner_id: Annotated[str, Depends(get_owner)],
         repo: Annotated[DocumentRepository, Depends(require_repository)],
+        audit: Annotated[AuditLog | None, Depends(get_audit)],
         document_ids: list[UUID] = Query(...),
     ) -> list[DoctorQuestionResponse]:
         docs, all_results, events = load_and_validate_conspect_data(
             document_ids, owner_id, repo
         )
-        questions = generate_questions(
-            documents=docs, results=all_results, medical_events=events
-        )
-        return questions
+        return build_conspect_questions(docs, all_results, events, owner_id, repo, audit)
 
     @router.get("/conspect/pdf")
     def get_conspect_pdf(
         owner_id: Annotated[str, Depends(get_owner)],
         repo: Annotated[DocumentRepository, Depends(require_repository)],
+        audit: Annotated[AuditLog | None, Depends(get_audit)],
         document_ids: list[UUID] = Query(...),
     ) -> Response:
         docs, all_results, events = load_and_validate_conspect_data(
             document_ids, owner_id, repo
         )
-        questions = generate_questions(
-            documents=docs, results=all_results, medical_events=events
-        )
+        questions = build_conspect_questions(docs, all_results, events, owner_id, repo, audit)
         pdf_bytes = render_conspect_pdf(
             documents=docs,
             results=all_results,

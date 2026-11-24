@@ -43,6 +43,14 @@ class DocumentRepository(Protocol):
     def get_document_results(self, *, document_id: UUID, owner_id: str) -> list[dict] | None:
         ...
 
+    def list_confirmed_results(self, *, owner_id: str) -> list[dict]:
+        """Return confirmed results joined to documents owned by owner_id."""
+        ...
+
+    def list_deficiency_rules(self, *, indicator_codes: set[str]) -> list[dict]:
+        """Return active rules for the requested codes in stable priority order."""
+        ...
+
     def update_lab_result(
         self, *, result_id: UUID, owner_id: str, updates: dict,
     ) -> dict | None:

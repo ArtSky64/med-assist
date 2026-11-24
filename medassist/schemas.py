@@ -81,6 +81,34 @@ class LabResultUpdate(BaseModel):
     ref_sex: str | None = None
 
 
+class InsightRuleResponse(BaseModel):
+    id: UUID
+    attention_level: Literal["info", "attention", "important"]
+    explanation: str
+
+
+class InsightResponse(LabResultResponse):
+    status: DeviationStatus
+    rule: InsightRuleResponse | None = None
+
+
+class CatalogSearchItem(BaseModel):
+    id: UUID
+    kind: Literal["indicator", "rule"]
+    indicator_code: str
+    name: str
+    unit: str | None
+    explanation: str | None
+
+
+class CatalogSearchResponse(BaseModel):
+    items: list[CatalogSearchItem]
+    total: int
+    limit: int
+    offset: int
+    used_fallback: bool
+
+
 class LabResultManualCreate(BaseModel):
     indicator_code: str = Field(..., min_length=1, max_length=64)
     raw_value: str | None = None
@@ -122,11 +150,28 @@ class ConfirmResponse(BaseModel):
     confirmed_count: int
 
 
-class DoctorQuestionResponse(BaseModel):
-    id: UUID
+class DoctorQuestionRule(BaseModel):
+    doctor_question: str
+    explanation: str
+
+
+class DoctorQuestionContext(BaseModel):
+    indicator_code: str
+    value: Decimal
+    unit: str
+    ref_min: Decimal | None = None
+    ref_max: Decimal | None = None
+    rule: DoctorQuestionRule
+
+
+class DoctorQuestionDraft(BaseModel):
     question_text: str
     reason: str
     generated_by: Literal["template", "qwen"] = "template"
+
+
+class DoctorQuestionResponse(DoctorQuestionDraft):
+    id: UUID
     document_id: UUID | None = None
     medical_event_id: UUID | None = None
     created_at: datetime | None = None
