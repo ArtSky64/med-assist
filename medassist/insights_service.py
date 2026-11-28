@@ -5,9 +5,18 @@ from typing import Any
 
 from medassist.deficiency_rules import REFERENCE_RULES
 from medassist.integration import DocumentRepository
-from medassist.schemas import DeviationStatus, InsightResponse
+from medassist.schemas import DeviationStatus, InsightResponse, ResultExplanationResponse
 
 _OPERATORS = {"lt": lt, "lte": le, "gt": gt, "gte": ge}
+_LAB_GUIDE = "https://www.medlineplus.gov/lab-tests/how-to-understand-your-lab-results/"
+_EXPLANATIONS = {
+    "HGB": ("Измеряет количество гемоглобина, белка, который переносит кислород.",
+            "hemoglobin-test"),
+    "FERRITIN": ("Измеряет ферритин в крови. Этот белок помогает организму хранить железо.",
+                 "ferritin-blood-test"),
+    "B12": ("Измеряет количество витамина B12.", "vitamin-b-test"),
+    "VITAMIN_D": ("Измеряет уровень витамина D в крови.", "vitamin-d-test"),
+}
 
 
 def get_deviation(result: Mapping[str, Any]) -> DeviationStatus:
@@ -92,14 +101,56 @@ def get_insights(repository: DocumentRepository, *, owner_id: str) -> list[Insig
         row for row in repository.list_confirmed_results(owner_id=owner_id)
         if row.get("is_confirmed_by_user") is True
     ]
-    if not results:
-        return []
+    return describe_results(repository, results)
 
+
+def describe_results(repository: DocumentRepository, results: list[dict]) -> list[InsightResponse]:
     rules_by_code = load_deficiency_rules(repository, results)
 
     insights = []
     for row in results:
         rule = find_deficiency_rule(row, rules_by_code)
-        insight = InsightResponse.model_validate({**row, "status": get_deviation(row), "rule": rule})
+        insight = InsightResponse.model_validate({
+            **row, "indicator_name": row.get("indicator_name") or row["indicator_code"],
+            "status": get_deviation(row), "rule": rule,
+        })
         insights.append(insight)
     return insights
+
+
+def explain_result(result: InsightResponse) -> ResultExplanationResponse:
+    context = "available"
+    if not result.is_confirmed_by_user:
+        context = "unconfirmed"
+        message = "Сначала сверьте показатель с бланком и подтвердите результат."
+    elif result.value is None:
+        context = "insufficient"
+        message = "Нет числового значения. Сохранённый текст передаёт ответ лаборатории."
+    elif not result.unit or not result.unit.strip() or result.status == "unknown":
+        context = "insufficient"
+        message = "Для пояснения нужны единица измерения и подходящие границы из бланка."
+    else:
+        message = {
+            "below": "Значение ниже указанной нижней границы.",
+            "above": "Значение выше указанной верхней границы.",
+            "in_range": "Значение не выходит за указанные границы.",
+        }[result.status]
+        if result.indicator_code == "FERRITIN":
+            if result.status == "below":
+                message += " Низкий ферритин может отражать уменьшение запасов железа."
+            elif result.status == "above":
+                message += " Высокий ферритин может быть связан с запасами железа или воспалением."
+        message += " Один результат сам по себе не объясняет причину и не определяет состояние здоровья."
+
+    entry = _EXPLANATIONS.get(result.indicator_code)
+    sources = [_LAB_GUIDE]
+    if entry:
+        sources.append(f"https://medlineplus.gov/lab-tests/{entry[1]}/")
+    return ResultExplanationResponse(
+        result=result,
+        what_it_measures=entry[0] if entry else None,
+        interpretation=message,
+        context_status=context,
+        discuss_with="Врач, назначивший анализ, или врач первичного звена.",
+        source_urls=sources,
+    )

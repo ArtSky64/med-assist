@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+from collections.abc import Callable
 from pathlib import Path
 from time import monotonic
 from uuid import UUID
@@ -21,11 +22,16 @@ class QwenQuestionRefiner:
     def __init__(self, settings: Settings):
         self._settings = settings
 
-    def for_conspect(self, *, owner_id: str, audit: AuditLog | None) -> QuestionRefiner:
+    def for_conspect(
+        self, *, owner_id: str, audit: AuditLog | None,
+        on_failure: Callable[[AuditAction], None] | None = None,
+    ) -> QuestionRefiner:
         deadline = monotonic() + QWEN_TIMEOUT_SECONDS
 
         def refine(context: DoctorQuestionContext, document_id: UUID | None) -> str | None:
             def record(action: AuditAction, outcome: AuditOutcome) -> None:
+                if on_failure:
+                    on_failure(action)
                 if audit:
                     try:
                         audit.record(action, outcome, owner_id, document_id)

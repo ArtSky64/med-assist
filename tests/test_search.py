@@ -11,6 +11,7 @@ from medassist.main import create_app
 from medassist.search import CatalogSearch
 
 pytestmark = pytest.mark.integration
+AI_CONSENT = {"X-External-AI-Consent": "true"}
 
 
 @pytest.fixture
@@ -72,7 +73,7 @@ def test_semantic_search_sends_query_vector(client, search, settings, monkeypatc
 
     monkeypatch.setattr(httpx, "post", post)
     monkeypatch.setattr(search, "_fetch", fetch)
-    response = client.get("/search", params={"q": "перенос кислорода", "offset": 10})
+    response = client.get("/search", params={"q": "перенос кислорода", "offset": 10}, headers=AI_CONSENT)
     assert response.status_code == 200
     assert response.json() == {
         "items": [], "total": 2, "limit": 20, "offset": 10, "used_fallback": False,
@@ -93,7 +94,7 @@ def test_embedding_timeout_falls_back_to_literal_search(client, search, settings
 
     monkeypatch.setattr(httpx, "post", post)
     monkeypatch.setattr(search, "_fetch", fetch)
-    response = client.get("/search", params={"q": "unknown%_!"})
+    response = client.get("/search", params={"q": "unknown%_!"}, headers=AI_CONSENT)
     assert response.status_code == 200
     assert response.json()["items"] == []
     assert response.json()["used_fallback"] is True
@@ -113,7 +114,7 @@ def test_missing_vector_columns_keep_text_search_available(client, search, monke
         return [{"id": None, "has_vectors": False, "total": 0}]
 
     monkeypatch.setattr(search, "_fetch", fetch)
-    response = client.get("/search", params={"q": "Hb"})
+    response = client.get("/search", params={"q": "Hb"}, headers=AI_CONSENT)
     assert response.status_code == 200
     assert response.json()["used_fallback"] is True
     assert attempted == [True, False]

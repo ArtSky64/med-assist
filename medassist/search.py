@@ -1,7 +1,7 @@
 from collections.abc import Callable
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from sqlalchemy import text
 from sqlalchemy.exc import ProgrammingError, SQLAlchemyError
 from sqlalchemy.orm import sessionmaker
@@ -81,10 +81,12 @@ class CatalogSearch:
         self._session_factory = session_factory
         self._settings = settings
 
-    def search(self, query: str, *, limit: int, offset: int) -> CatalogSearchResponse:
+    def search(
+        self, query: str, *, limit: int, offset: int, external_ai_consent: bool = False,
+    ) -> CatalogSearchResponse:
         pattern = query.replace("!", "!!").replace("%", "!%").replace("_", "!_")
         params = {"query": query, "pattern": f"%{pattern}%", "limit": limit, "offset": offset}
-        embedding = embed_text(query, self._settings)
+        embedding = embed_text(query, self._settings) if external_ai_consent else None
         if embedding is None:
             rows = self._fetch(_LEXICAL_QUERY, params)
         else:
@@ -126,6 +128,7 @@ def create_search_router(
         q: Annotated[str, Query(min_length=1, max_length=200)],
         limit: Annotated[int, Query(ge=1, le=100)] = 20,
         offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
+        ai_consent: Annotated[bool, Header(alias="X-External-AI-Consent")] = False,
     ) -> CatalogSearchResponse:
         if not owner_id:
             raise HTTPException(401, "Требуется аутентификация")
@@ -135,7 +138,9 @@ def create_search_router(
         if not limiter.allow(owner_id):
             raise HTTPException(429, "Превышен лимит поисковых запросов")
         try:
-            return catalog_search.search(query, limit=limit, offset=offset)
+            return catalog_search.search(
+                query, limit=limit, offset=offset, external_ai_consent=ai_consent,
+            )
         except SQLAlchemyError as exc:
             raise HTTPException(503, "Справочник недоступен") from exc
 

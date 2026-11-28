@@ -88,8 +88,26 @@ class InsightRuleResponse(BaseModel):
 
 
 class InsightResponse(LabResultResponse):
+    indicator_name: str
     status: DeviationStatus
     rule: InsightRuleResponse | None = None
+
+
+class IndicatorHistoryResponse(BaseModel):
+    items: list[InsightResponse]
+    total: int
+    limit: int
+    offset: int
+
+
+class ResultExplanationResponse(BaseModel):
+    result: InsightResponse
+    what_it_measures: str | None
+    interpretation: str
+    context_status: Literal["available", "insufficient", "unconfirmed"]
+    discuss_with: str
+    source_urls: list[str]
+    ai_status: Literal["not_used"] = "not_used"
 
 
 class CatalogSearchItem(BaseModel):

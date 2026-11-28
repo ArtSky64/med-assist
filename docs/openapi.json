@@ -1402,6 +1402,16 @@
               "title": "Document Ids"
             },
             "description": "Массив идентификаторов документов (от 1 до 20)"
+          },
+          {
+            "name": "X-External-AI-Consent",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "X-External-Ai-Consent"
+            }
           }
         ],
         "responses": {
@@ -1415,6 +1425,21 @@
                     "$ref": "#/components/schemas/DoctorQuestionResponse"
                   },
                   "title": "Response Get Conspect Questions Conspect Questions Get"
+                }
+              }
+            },
+            "headers": {
+              "X-Qwen-Status": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "consent_required",
+                    "disabled",
+                    "unavailable",
+                    "rejected",
+                    "used",
+                    "not_applicable"
+                  ]
                 }
               }
             }
@@ -1490,6 +1515,16 @@
               "title": "Document Ids"
             },
             "description": "Массив идентификаторов документов (от 1 до 20)"
+          },
+          {
+            "name": "X-External-AI-Consent",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "X-External-Ai-Consent"
+            }
           }
         ],
         "responses": {
@@ -1500,6 +1535,21 @@
                 "schema": {
                   "type": "string",
                   "format": "binary"
+                }
+              }
+            },
+            "headers": {
+              "X-Qwen-Status": {
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "consent_required",
+                    "disabled",
+                    "unavailable",
+                    "rejected",
+                    "used",
+                    "not_applicable"
+                  ]
                 }
               }
             }
@@ -1601,6 +1651,16 @@
               "maximum": 2147483647
             },
             "description": "Смещение"
+          },
+          {
+            "name": "X-External-AI-Consent",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "X-External-Ai-Consent"
+            }
           }
         ],
         "responses": {
@@ -1696,6 +1756,150 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/insights/me/history/{indicator_code}": {
+      "get": {
+        "tags": [
+          "documents",
+          "results",
+          "conspect"
+        ],
+        "summary": "Indicator History",
+        "operationId": "indicator_history_insights_me_history__indicator_code__get",
+        "parameters": [
+          {
+            "name": "indicator_code",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Indicator Code"
+            }
+          },
+          {
+            "name": "unit",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32,
+              "title": "Unit"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 100,
+              "minimum": 1,
+              "default": 50,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 2147483647,
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IndicatorHistoryResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/documents/{document_id}/results/{result_id}/explanation": {
+      "get": {
+        "tags": [
+          "documents",
+          "results",
+          "conspect"
+        ],
+        "summary": "Result Explanation",
+        "operationId": "result_explanation_documents__document_id__results__result_id__explanation_get",
+        "parameters": [
+          {
+            "name": "document_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Document Id"
+            }
+          },
+          {
+            "name": "result_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Result Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultExplanationResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -2352,6 +2556,10 @@
               }
             ],
             "description": "Сработавшее правило дефицита"
+          },
+          "indicator_name": {
+            "type": "string",
+            "title": "Indicator Name"
           }
         },
         "type": "object",
@@ -2359,7 +2567,8 @@
           "id",
           "document_id",
           "indicator_code",
-          "status"
+          "status",
+          "indicator_name"
         ],
         "title": "InsightResponse"
       },
@@ -3834,6 +4043,95 @@
           "type"
         ],
         "title": "ValidationError"
+      },
+      "IndicatorHistoryResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/InsightResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "IndicatorHistoryResponse"
+      },
+      "ResultExplanationResponse": {
+        "properties": {
+          "result": {
+            "$ref": "#/components/schemas/InsightResponse"
+          },
+          "what_it_measures": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "What It Measures"
+          },
+          "interpretation": {
+            "type": "string",
+            "title": "Interpretation"
+          },
+          "context_status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "insufficient",
+              "unconfirmed"
+            ],
+            "title": "Context Status"
+          },
+          "discuss_with": {
+            "type": "string",
+            "title": "Discuss With"
+          },
+          "source_urls": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Source Urls"
+          },
+          "ai_status": {
+            "type": "string",
+            "const": "not_used",
+            "title": "Ai Status",
+            "default": "not_used"
+          }
+        },
+        "type": "object",
+        "required": [
+          "result",
+          "what_it_measures",
+          "interpretation",
+          "context_status",
+          "discuss_with",
+          "source_urls"
+        ],
+        "title": "ResultExplanationResponse"
       }
     },
     "securitySchemes": {

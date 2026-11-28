@@ -126,6 +126,15 @@ class MemoryDocuments:
             if rule["indicator_code"] in indicator_codes and rule.get("is_active", True)
         ]
 
+    def list_indicator_history(self, *, owner_id, indicator_code, unit, limit, offset):
+        rows = [
+            row for row in self.list_confirmed_results(owner_id=owner_id)
+            if row["indicator_code"] == indicator_code and (row.get("unit") or "").strip() == unit
+            and row.get("value") is not None and row.get("measured_at") is not None
+        ]
+        rows.sort(key=lambda row: (row["measured_at"], row["id"]))
+        return rows[offset:offset + limit], len(rows)
+
     def get_validity_rule(self, document_type: str) -> dict | None:
         return None
 

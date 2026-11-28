@@ -1,3 +1,4 @@
+from datetime import date
 from decimal import Decimal
 from uuid import uuid4
 
@@ -28,11 +29,12 @@ def add_document(repo, owner):
     return document_id
 
 
-def add_result(repo, document_id, owner, code, *, unit="test-unit"):
+def add_result(repo, document_id, owner, code, *, unit="test-unit", measured_at=None, numeric=True):
     return repo.add_manual_result(
         document_id=document_id, owner_id=owner,
         result_data={
-            "indicator_code": code, "value": Decimal("5"), "unit": unit,
+            "indicator_code": code, "value": Decimal("5") if numeric else None, "unit": unit,
+            "measured_at": measured_at, "raw_value": "не обнаружено" if not numeric else "5",
             "ref_min": Decimal("10"), "ref_max": Decimal("20"),
         },
     )
@@ -108,3 +110,42 @@ def test_insights_repository_errors_do_not_disclose_details(client, repo, monkey
     response = client.get("/insights/me", headers={"Authorization": "Bearer synthetic-a"})
     assert response.status_code == 503
     assert response.json() == {"detail": "Не удалось получить отклонения"}
+
+
+def test_history_and_explanations_respect_context_and_owner(client, repo):
+    headers = {"Authorization": "Bearer synthetic-a"}
+    code = "HGB"
+    for owner, unit, when, numeric, confirmed in [
+        ("owner", "г/л", date(2026, 3, 1), True, True),
+        ("owner", "г/л", date(2026, 1, 1), True, True),
+        ("owner", "г/дл", date(2026, 2, 1), True, True),
+        ("owner", "г/л", None, True, True),
+        ("owner", "г/л", date(2026, 4, 1), True, False),
+        ("other", "г/л", date(2026, 1, 15), True, True),
+        ("owner", "г/л", date(2026, 5, 1), False, True),
+    ]:
+        doc = add_document(repo, owner)
+        row = add_result(repo, doc, owner, code, unit=unit, measured_at=when, numeric=numeric)
+        if confirmed:
+            repo.confirm_document_results(document_id=doc, owner_id=owner)
+        result = client.get(f"/documents/{doc}/results/{row['id']}/explanation", headers=headers)
+        if owner != "owner":
+            assert result.status_code == 404
+        else:
+            assert result.status_code == 200
+            body = result.json()
+            assert body["ai_status"] == "not_used"
+            assert body["context_status"] == (
+                "unconfirmed" if not confirmed else "available" if numeric else "insufficient"
+            )
+            assert body["what_it_measures"] and len(body["source_urls"]) == 2
+            if not confirmed or not numeric:
+                assert body["result"]["status"] == "unknown"
+
+    path = "/insights/me/history/hgb"
+    for offset, expected in [(0, ["2026-01-01"]), (1, ["2026-03-01"]), (2, [])]:
+        result = client.get(path, params={"unit": "г/л", "limit": 1, "offset": offset}, headers=headers)
+        assert result.status_code == 200
+        assert result.json()["total"] == 2
+        assert [row["measured_at"] for row in result.json()["items"]] == expected
+    assert client.get(path, params={"unit": "г/л"}).status_code == 401

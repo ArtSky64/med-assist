@@ -35,6 +35,7 @@ def test_qwen_post_filter_accepts_neutral_question():
 @pytest.mark.integration
 @pytest.mark.parametrize(("mode", "source", "action", "outcome"), [
     ("disabled", "template", None, None),
+    ("no_consent", "template", None, None),
     ("success", "qwen", None, None),
     ("forbidden", "template", "qwen_output_rejected", "failed"),
     ("long", "template", "qwen_output_rejected", "failed"),
@@ -106,20 +107,29 @@ def test_conspect_qwen_and_template_fallback(monkeypatch, mode, source, action, 
     )
     with TestClient(app) as client:
         params = {"document_ids": str(document_id)}
-        response = client.get("/conspect/questions", params=params)
+        headers = {} if mode == "no_consent" else {"X-External-AI-Consent": "true"}
+        expected_status = {
+            "no_consent": "consent_required", "disabled": "disabled", "success": "used",
+            "forbidden": "rejected", "long": "rejected", "invalid_response": "rejected",
+            "truncated_response": "rejected", "unavailable": "unavailable",
+            "timeout": "unavailable", "missing_key": "unavailable",
+        }[mode]
+        response = client.get("/conspect/questions", params=params, headers=headers)
         assert response.status_code == 200
+        assert response.headers["X-Qwen-Status"] == expected_status
         question, = response.json()
         assert question["generated_by"] == source
         expected = _QUESTION if source == "qwen" else REFERENCE_RULES["HGB"]["doctor_question"]
         assert question["question_text"] == expected
 
-        pdf = client.get("/conspect/pdf", params=params)
+        pdf = client.get("/conspect/pdf", params=params, headers=headers)
         assert pdf.status_code == 200
+        assert pdf.headers["X-Qwen-Status"] == expected_status
         with pymupdf.open(stream=pdf.content, filetype="pdf") as document:
             rendered = " ".join(" ".join(page.get_text().split()) for page in document)
         assert expected in rendered
 
-    assert len(calls) == (0 if mode in {"disabled", "missing_key"} else 2)
+    assert len(calls) == (0 if mode in {"disabled", "no_consent", "missing_key"} else 2)
     assert [(event.action, event.outcome, event.document_id) for event in events] == (
         [(action, outcome, document_id)] * 2 if action else []
     )

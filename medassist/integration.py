@@ -47,6 +47,12 @@ class DocumentRepository(Protocol):
         """Return confirmed results joined to documents owned by owner_id."""
         ...
 
+    def list_indicator_history(
+        self, *, owner_id: str, indicator_code: str, unit: str, limit: int, offset: int,
+    ) -> tuple[list[dict], int]:
+        """Return a chronologically ordered page of dated, comparable measurements."""
+        ...
+
     def list_deficiency_rules(self, *, indicator_codes: set[str]) -> list[dict]:
         """Return active rules for the requested codes in stable priority order."""
         ...

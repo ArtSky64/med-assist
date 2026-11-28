@@ -56,6 +56,7 @@ def main() -> None:
                 print("Database schema already present; skipping create")
             print("Applying schema patches")
             cursor.execute(_read("03_deficiency_rules.sql"))
+            cursor.execute(_read("04_indicator_history.sql"))
             print("Applying idempotent seed")
             cursor.execute(_read("02_seed.sql"))
     connection.close()
