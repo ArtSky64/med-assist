@@ -43,6 +43,15 @@ class DocumentRepository(Protocol):
     def get_document_results(self, *, document_id: UUID, owner_id: str) -> list[dict] | None:
         ...
 
+    def list_confirmed_results(self, *, owner_id: str) -> list[dict]:
+        """Confirmed results joined to documents owned by owner_id."""
+
+    def list_deficiency_rules(self, *, indicator_codes: set[str]) -> list[dict]:
+        """Active catalog rules for the requested indicator codes."""
+
+    def get_validity_rule(self, document_type: str) -> dict | None:
+        """Active server-side validity rule for a document type."""
+
     def update_lab_result(
         self, *, result_id: UUID, owner_id: str, updates: dict,
     ) -> dict | None:

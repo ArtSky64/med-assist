@@ -112,6 +112,20 @@ class MemoryDocuments:
             dict(r) for (d_id, _), r in self.results.items() if d_id == document_id
         ]
 
+    def list_confirmed_results(self, *, owner_id: str) -> list[dict]:
+        return [
+            dict(row)
+            for (doc_id, _), row in self.results.items()
+            if self.docs.get(doc_id, {}).get("owner_id") == owner_id
+            and row.get("is_confirmed_by_user")
+        ]
+
+    def list_deficiency_rules(self, *, indicator_codes: set[str]) -> list[dict]:
+        return []
+
+    def get_validity_rule(self, document_type: str) -> dict | None:
+        return None
+
     def update_lab_result(
         self, *, result_id: UUID, owner_id: str, updates: dict,
     ) -> dict | None:
