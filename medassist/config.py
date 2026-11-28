@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     minio_root_password: SecretStr = SecretStr("")
     minio_secure: bool = False
     minio_bucket: str = "medassist-private"
+    jwt_secret: SecretStr = SecretStr("")
+    access_token_minutes: int = Field(default=30, ge=30, le=60)
     login_limit: int = Field(default=10, gt=0)
     upload_limit: int = Field(default=10, gt=0)
     search_limit: int = Field(default=60, gt=0)

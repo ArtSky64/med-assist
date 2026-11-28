@@ -14,8 +14,11 @@ from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from medassist.auth import create_authenticate
 from medassist.config import Settings, get_settings, make_session_factory
 from medassist.documents_router import create_documents_router
+from medassist.identity_repository import PostgresIdentityRepository
+from medassist.identity_router import create_identity_router
 from medassist.integration import DocumentRepository, FileStorage, MinioStorage
 from medassist.parser import ALIASES, MAX_BYTES, InvalidPDF, extract_pages, parse_pages
 from medassist.postgres_repository import PostgresDocumentRepository
@@ -76,6 +79,7 @@ def create_app(
     settings: Settings | None = None,
     authenticate: Callable | None = None,
     repository: DocumentRepository | None = None,
+    identity_repository: PostgresIdentityRepository | None = None,
     storage: FileStorage | None = None,
     audit: AuditLog | None = None,
     aliases: Mapping[str, str] = ALIASES,
@@ -86,6 +90,10 @@ def create_app(
         storage = MinioStorage(settings)
     if get_validity_rule is None and hasattr(repository, "get_validity_rule"):
         get_validity_rule = repository.get_validity_rule
+    effective_authenticate = authenticate
+    if effective_authenticate is None and identity_repository is not None:
+        effective_authenticate = create_authenticate(identity_repository, settings)
+    effective_authenticate = effective_authenticate or current_owner
     limiter = RateLimiter(settings.upload_limit, settings.rate_window_seconds)
 
     @asynccontextmanager
@@ -104,13 +112,21 @@ def create_app(
     )
 
     docs_router = create_documents_router(
-        get_owner=authenticate or current_owner,
+        get_owner=effective_authenticate,
         get_repository=lambda: repository,
         get_storage=lambda: storage,
         get_audit=lambda: audit,
         get_validity_rule=get_validity_rule,
     )
     app.include_router(docs_router)
+    app.include_router(
+        create_identity_router(
+            repository=identity_repository,
+            get_owner=effective_authenticate,
+            settings=settings,
+            audit=audit,
+        )
+    )
 
     @app.post(
         UPLOAD_PATH, response_model=UploadResult, status_code=201,
@@ -126,7 +142,7 @@ def create_app(
         },
     )
     async def upload(
-        owner_id: Annotated[str, Depends(authenticate or current_owner)],
+        owner_id: Annotated[str, Depends(effective_authenticate)],
         file: Annotated[UploadFile, File()],
         template: Annotated[Template | None, Form()] = None,
         measured_at: Annotated[date | datetime | None, Form()] = None,
@@ -254,14 +270,17 @@ def create_default_app(
     settings = settings or get_settings()
     session_factory = make_session_factory(settings)
     repository = PostgresDocumentRepository(session_factory)
+    identity_repository = PostgresIdentityRepository(session_factory)
+    effective_authenticate = authenticate or create_authenticate(identity_repository, settings)
     return create_app(
         settings=settings,
-        authenticate=authenticate,
+        authenticate=effective_authenticate,
         repository=repository,
+        identity_repository=identity_repository,
         storage=MinioStorage(settings),
         audit=AuditLog(repository.record_audit_event),
         aliases=aliases,
     )
 
 
-app = create_app()
+app = create_default_app()

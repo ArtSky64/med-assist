@@ -276,7 +276,12 @@ class PostgresDocumentRepository:
         if owner is None:
             return False
         with self._sessions() as session, session.begin():
-            if session.scalar(select(users.c.id).where(users.c.id == owner)) is None:
+            active_owner = session.scalar(
+                select(users.c.id)
+                .where(users.c.id == owner, users.c.is_active.is_(True))
+                .with_for_update()
+            )
+            if active_owner is None:
                 return False
             template_id = self._template_id(session, template)
             now = datetime.now(timezone.utc)
@@ -633,7 +638,10 @@ class PostgresDocumentRepository:
         if owner is None:
             return None
         with self._sessions() as session, session.begin():
-            if session.scalar(select(users.c.id).where(users.c.id == owner)) is None:
+            locked_owner = session.scalar(
+                select(users.c.id).where(users.c.id == owner).with_for_update()
+            )
+            if locked_owner is None:
                 return None
             keys = list(
                 session.scalars(

@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 
 Template = Literal["basic", "extended"]
 Confidence = Literal["high", "medium", "low"]
@@ -142,3 +142,114 @@ class MedicalEventRecord(BaseModel):
     facility_name: str | None = None
     doctor_name: str | None = None
     is_significant: bool = False
+
+
+EventType = Literal["surgery", "hospitalization", "vaccination", "chronic_condition", "other"]
+
+
+class UserRegisterRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=8, max_length=128)
+    consent: bool
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def normalize_email(cls, value: object) -> object:
+        return value.strip().lower() if isinstance(value, str) else value
+
+
+class UserLoginRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=128)
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def normalize_email(cls, value: object) -> object:
+        return value.strip().lower() if isinstance(value, str) else value
+
+
+class UserResponse(BaseModel):
+    id: UUID
+    email: EmailStr
+    full_name: str | None = None
+    phone: str | None = None
+    date_of_birth: date | None = None
+    sex: str | None = None
+    is_active: bool
+    created_at: datetime
+
+
+class TokenResponse(BaseModel):
+    access_token: str
+    token_type: Literal["bearer"] = "bearer"
+    expires_in: int
+
+
+class UserProfileResponse(BaseModel):
+    id: UUID
+    user_id: UUID
+    email: EmailStr
+    full_name: str | None = None
+    phone: str | None = None
+    date_of_birth: date | None = None
+    sex: str | None = None
+    blood_type: str | None = None
+    allergies: list[str] = Field(default_factory=list)
+    chronic_conditions: list[str] = Field(default_factory=list)
+    notes: str | None = None
+
+
+class UserProfileUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    full_name: str | None = Field(default=None, max_length=255)
+    phone: str | None = Field(default=None, max_length=32)
+    date_of_birth: date | None = None
+    sex: Literal["M", "F"] | None = None
+    blood_type: str | None = Field(default=None, max_length=8)
+    allergies: list[str] | None = None
+    chronic_conditions: list[str] | None = None
+    notes: str | None = None
+
+
+class MedicalEventCreate(BaseModel):
+    event_type: EventType
+    title: str = Field(min_length=1, max_length=255)
+    event_date: date
+    description: str | None = None
+    facility_name: str | None = Field(default=None, max_length=255)
+    doctor_name: str | None = Field(default=None, max_length=255)
+    is_significant: bool = False
+
+
+class MedicalEventUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    event_type: EventType | None = None
+    title: str | None = Field(default=None, min_length=1, max_length=255)
+    event_date: date | None = None
+    description: str | None = None
+    facility_name: str | None = Field(default=None, max_length=255)
+    doctor_name: str | None = Field(default=None, max_length=255)
+    is_significant: bool | None = None
+
+
+class MedicalEventResponse(BaseModel):
+    id: UUID
+    user_id: UUID
+    event_type: EventType
+    title: str
+    event_date: date
+    description: str | None = None
+    facility_name: str | None = None
+    doctor_name: str | None = None
+    is_significant: bool
+    created_at: datetime
+    updated_at: datetime | None = None
+
+
+class MedicalEventListResponse(BaseModel):
+    items: list[MedicalEventResponse]
+    total: int
+    limit: int
+    offset: int
