@@ -30,8 +30,8 @@ def test_get_deviation(value, lower, upper, expected):
         field: Decimal(number) if number is not None else None
         for field, number in {"value": value, "ref_min": lower, "ref_max": upper}.items()
     }
-    assert get_deviation({**result, "is_confirmed_by_user": True}) == expected
-    assert get_deviation({**result, "is_confirmed_by_user": False}) == "unknown"
+    assert get_deviation({**result, "unit": "г/л", "is_confirmed_by_user": True}) == expected
+    assert get_deviation({**result, "unit": "г/л", "is_confirmed_by_user": False}) == "unknown"
 
 
 @pytest.mark.parametrize(
@@ -46,6 +46,7 @@ def test_get_deviation_uses_only_saved_reference_bounds(ref_sex, lower, upper, e
     result = {
         "is_confirmed_by_user": True,
         "value": Decimal("15"),
+        "unit": "г/л",
         "ref_min": lower,
         "ref_max": upper,
         "ref_sex": ref_sex,

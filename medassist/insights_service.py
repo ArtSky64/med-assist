@@ -22,9 +22,10 @@ _EXPLANATIONS = {
 def get_deviation(result: Mapping[str, Any]) -> DeviationStatus:
     """Compare a confirmed result with its stored numeric reference bounds."""
     value = result.get("value")
+    unit = result.get("unit")
     lower = result.get("ref_min")
     upper = result.get("ref_max")
-    if result.get("is_confirmed_by_user") is not True or value is None:
+    if result.get("is_confirmed_by_user") is not True or value is None or not (unit or "").strip():
         return "unknown"
     if lower is None and upper is None:
         return "unknown"
@@ -126,7 +127,7 @@ def explain_result(result: InsightResponse) -> ResultExplanationResponse:
     elif result.value is None:
         context = "insufficient"
         message = "Нет числового значения. Сохранённый текст передаёт ответ лаборатории."
-    elif not result.unit or not result.unit.strip() or result.status == "unknown":
+    elif result.status == "unknown":
         context = "insufficient"
         message = "Для пояснения нужны единица измерения и подходящие границы из бланка."
     else:

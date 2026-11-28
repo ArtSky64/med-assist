@@ -168,7 +168,7 @@ CORS_ORIGINS=["http://localhost:5173","http://127.0.0.1:5173"]
 ### 5.6. Отклонения и поиск (`/insights/me`, `/search`)
 - **`GET /insights/me`**:
   - Возвращает аналитику **только по подтверждённым** (`is_confirmed_by_user === true`) результатам. Если документ загружен, но ещё не подтверждён — его показателей здесь не будет.
-  - `status`: `"below"` | `"above"` | `"in_range"` | `"unknown"` (если отсутствуют `value` или числовые границы).
+  - `status`: `"below"` | `"above"` | `"in_range"` | `"unknown"` (например, когда отсутствуют `value`, единица или обе числовые границы).
   - `rule`: сработавшее клиническое правило (`{ id, attention_level: "info" | "attention" | "important", explanation }`) или `null`.
 - **`GET /insights/me/history/{indicator_code}`** возвращает датированные числовые точки одной единицы с пагинацией. Передавайте `unit`, `limit` и `offset`.
 - **`GET /documents/{document_id}/results/{result_id}/explanation`** возвращает справочное пояснение, статус контекста, источники и подсказку, с кем обсудить результат.

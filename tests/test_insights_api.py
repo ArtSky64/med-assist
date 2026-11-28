@@ -123,6 +123,7 @@ def test_history_and_explanations_respect_context_and_owner(client, repo):
         ("owner", "г/л", date(2026, 4, 1), True, False),
         ("other", "г/л", date(2026, 1, 15), True, True),
         ("owner", "г/л", date(2026, 5, 1), False, True),
+        ("owner", None, date(2026, 6, 1), True, True),
     ]:
         doc = add_document(repo, owner)
         row = add_result(repo, doc, owner, code, unit=unit, measured_at=when, numeric=numeric)
@@ -136,10 +137,10 @@ def test_history_and_explanations_respect_context_and_owner(client, repo):
             body = result.json()
             assert body["ai_status"] == "not_used"
             assert body["context_status"] == (
-                "unconfirmed" if not confirmed else "available" if numeric else "insufficient"
+                "unconfirmed" if not confirmed else "available" if numeric and unit else "insufficient"
             )
             assert body["what_it_measures"] and len(body["source_urls"]) == 2
-            if not confirmed or not numeric:
+            if not confirmed or not numeric or not unit:
                 assert body["result"]["status"] == "unknown"
 
     path = "/insights/me/history/hgb"
