@@ -4,9 +4,11 @@ from decimal import Decimal
 from uuid import uuid4
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
+from medassist.main import create_app
 from medassist.postgres_repository import PostgresDocumentRepository
 from medassist.schemas import LabResult, ParseResult
 
@@ -94,6 +96,30 @@ def test_full_document_cycle_is_owner_scoped(repository):
             document_id=document_id, owner_id=str(owner),
             result_data={"indicator_code": "FERRITIN", "value": Decimal("16")},
         ) == "duplicate"
+
+        event_id = uuid4()
+        with sessions() as session, session.begin():
+            session.execute(
+                text(
+                    "INSERT INTO medical_events "
+                    "(id, user_id, event_type, title, event_date, is_significant) "
+                    "VALUES (:id, :user_id, 'surgery', 'Аппендэктомия', :event_date, true)"
+                ),
+                {"id": event_id, "user_id": owner, "event_date": date(2026, 3, 1)},
+            )
+
+        query = [("document_ids", str(document_id))]
+        with TestClient(create_app(authenticate=lambda: str(owner), repository=repo)) as client:
+            questions_response = client.get("/conspect/questions", params=query)
+            assert questions_response.status_code == 200, questions_response.text
+            questions = questions_response.json()
+            assert any(
+                q["generated_by"] == "template" and "операцию" in q["question_text"]
+                for q in questions
+            )
+            pdf_response = client.get("/conspect/pdf", params=query)
+            assert pdf_response.status_code == 200, pdf_response.text
+            assert pdf_response.content.startswith(b"%PDF")
 
         assert repo.delete_document(document_id=document_id, owner_id=str(owner)) == object_key
         assert repo.get_document(document_id=document_id, owner_id=str(owner)) is None

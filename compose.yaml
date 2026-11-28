@@ -50,8 +50,10 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
     volumes:
       - postgres-data:/var/lib/postgresql/data
-      - ./docker/enable-vector.sql:/docker-entrypoint-initdb.d/enable-vector.sql:ro
-      - ./infrastructure/database-local/database:/docker-entrypoint-initdb.d:ro
+      - ./docker/enable-vector.sql:/docker-entrypoint-initdb.d/00_enable-vector.sql:ro
+      - ./infrastructure/database-local/database/01_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+      - ./infrastructure/database-local/database/02_seed.sql:/docker-entrypoint-initdb.d/02_seed.sql:ro
+      - ./infrastructure/database-local/database/03_deficiency_rules.sql:/docker-entrypoint-initdb.d/03_deficiency_rules.sql:ro
     healthcheck:
       test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
       interval: 5s
