@@ -18,6 +18,7 @@ from medassist.config import Settings, get_settings, make_session_factory
 from medassist.documents_router import create_documents_router
 from medassist.integration import DocumentRepository, FileStorage, MinioStorage
 from medassist.parser import ALIASES, MAX_BYTES, InvalidPDF, extract_pages, parse_pages
+from medassist.postgres_repository import PostgresDocumentRepository
 from medassist.qwen import QwenQuestionRefiner
 from medassist.schemas import ParseResult, Template, UploadResult
 from medassist.search import CatalogSearch, create_search_router
@@ -81,10 +82,14 @@ def create_app(
     audit: AuditLog | None = None,
     aliases: Mapping[str, str] = ALIASES,
     catalog_search: CatalogSearch | None = None,
+
+    get_validity_rule: Callable[[str], Mapping | None] | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
     if repository is not None and storage is None:
         storage = MinioStorage(settings)
+    if get_validity_rule is None and hasattr(repository, "get_validity_rule"):
+        get_validity_rule = repository.get_validity_rule
     limiter = RateLimiter(settings.upload_limit, settings.rate_window_seconds)
 
     @asynccontextmanager
@@ -108,6 +113,8 @@ def create_app(
         get_storage=lambda: storage,
         get_audit=lambda: audit,
         qwen=QwenQuestionRefiner(settings) if settings.qwen_enabled else None,
+
+        get_validity_rule=get_validity_rule,
     )
     app.include_router(docs_router)
     app.include_router(create_search_router(
@@ -246,6 +253,26 @@ def create_app(
         return UploadResult(document_id=document_id, parsing=result)
 
     return app
+
+
+def create_default_app(
+    *,
+    settings: Settings | None = None,
+    authenticate: Callable | None = None,
+    aliases: Mapping[str, str] = ALIASES,
+) -> FastAPI:
+    """Production-style wiring: PostgreSQL documents, MinIO files and DB audit."""
+    settings = settings or get_settings()
+    session_factory = make_session_factory(settings)
+    repository = PostgresDocumentRepository(session_factory)
+    return create_app(
+        settings=settings,
+        authenticate=authenticate,
+        repository=repository,
+        storage=MinioStorage(settings),
+        audit=AuditLog(repository.record_audit_event),
+        aliases=aliases,
+    )
 
 
 app = create_app()

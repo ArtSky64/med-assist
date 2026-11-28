@@ -15,6 +15,8 @@ docker compose ps
 
 FastAPI доступен на `http://127.0.0.1:8000/docs`. Порт меняется через `BACKEND_PORT`. PostgreSQL 16 и MinIO доступны внутри сети Compose. Расширение pgvector включается при инициализации новой БД. Compose собирает MinIO из [зафиксированного релиза исходного кода](https://github.com/minio/minio/releases/tag/RELEASE.2025-10-15T17-29-55Z).
 
+Одноразовый сервис `migrate` применяет общую схему, патч для справочника дефицитов и идемпотентный seed к той же БД до старта API. SQL также монтируется в `docker-entrypoint-initdb.d` для первичной инициализации, но `migrate` нужен для уже существующего volume: `down -v` не является штатным способом обновления и удалит данные. Повторный `docker compose up --build --wait` безопасен.
+
 ## Локальный запуск и проверки
 
 Нужен Python 3.12. Команды ниже используют PowerShell. На Linux/macOS вместо `.venv\Scripts\python` используйте `.venv/bin/python`.
@@ -32,12 +34,14 @@ py -3.12 -m venv .venv
 .venv\Scripts\python -m ruff check .
 .venv\Scripts\python -m pytest -m "not integration"
 .venv\Scripts\python -m pytest -m integration
+$env:MEDASSIST_TEST_DSN = "postgresql+psycopg://medassist:PASSWORD@127.0.0.1:5432/medassist"
+.venv\Scripts\python -m pytest -m integration -k postgres_repository
 .venv\Scripts\python -m scripts.benchmark --iterations 100
 ```
 
 Генератор использует Arial или DejaVu Sans с поддержкой кириллицы. Путь к другому TTF можно задать через `MEDASSIST_FIXTURE_FONT`. При одинаковом шрифте и версии ReportLab результаты воспроизводимы. Из 22 пар PDF/JSON 19 соответствуют сценариям разбора S01–S19 из матрицы Лизы. Эталонные JSON для CI находятся в `tests/fixtures/pdf/expected`. Сценарии валидации загрузки и таймаута покрываются отдельно в pytest. Для S19 используются тестовые алиасы до получения общего seed. Синтетические референсы приведены только для проверки парсера.
 
-Тесты upload работают с FastAPI и явными тестовыми реализациями зависимостей. Benchmark измеряет последовательный разбор пятистраничного PDF и upload через ASGI TestClient. Результат upload характеризует локальный путь с тестовым хранилищем и репозиторием. Замер с JWT, PostgreSQL и MinIO требуется после их подключения к маршруту.
+Тесты upload работают с FastAPI и явными тестовыми реализациями зависимостей. Тест `tests/test_postgres_repository.py` пропускается без `MEDASSIST_TEST_DSN` и проверяет реальный цикл документов на уже мигрированной PostgreSQL, включая `/conspect/questions` и `/conspect/pdf`. Benchmark измеряет последовательный разбор пятистраничного PDF и upload через ASGI TestClient. Результат upload характеризует локальный путь с тестовым хранилищем и репозиторием. Замер с JWT и MinIO требуется после подключения аутентификации.
 
 ## Подключение к общему приложению
 
@@ -71,6 +75,6 @@ endpoint команда применяет SQL и пропускает гене�
 
 ### Настройки приложения
 
-Штатный `medassist.main:app` запускает OpenAPI и отвечает `503` на корректно сформированную загрузку до подключения JWT. В точке входа общего приложения вызовите `create_app(authenticate=..., repository=..., audit=..., aliases=...)`. Параметры и требования к транзакциям описаны в [docs/api.md](docs/api.md).
+Штатный `medassist.main:app` запускает OpenAPI и отвечает `503` на корректно сформированную загрузку до подключения JWT. Для рабочей сборки вызовите `create_default_app(authenticate=...)`: он создаёт `PostgresDocumentRepository`, MinIO и аудит в PostgreSQL и передаёт их в `create_app`. Для тестовых реализаций можно напрямую вызвать `create_app(authenticate=..., repository=..., storage=..., audit=..., aliases=...)`. JWT-адаптер остаётся за ответственным за авторизацию; демо-пользователь для медицинских данных не предусмотрен. Параметры и требования к транзакциям описаны в [docs/api.md](docs/api.md).
 
 Для CORS задайте `CORS_ORIGINS` как JSON-массив точных источников. Без этой переменной список пуст. Лимиты по умолчанию предварительные, на один процесс и на ключ в скользящем окне в 60 секунд. `UPLOAD_LIMIT=10`, `LOGIN_LIMIT=10`, `SEARCH_LIMIT=60`. Upload использует ID аутентифицированного пользователя. Login и search могут создавать свои экземпляры `RateLimiter` с соответствующими настройками.

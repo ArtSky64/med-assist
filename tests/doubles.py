@@ -126,6 +126,9 @@ class MemoryDocuments:
             if rule["indicator_code"] in indicator_codes and rule.get("is_active", True)
         ]
 
+    def get_validity_rule(self, document_type: str) -> dict | None:
+        return None
+
     def update_lab_result(
         self, *, result_id: UUID, owner_id: str, updates: dict,
     ) -> dict | None:

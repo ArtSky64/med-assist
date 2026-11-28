@@ -1,5 +1,6 @@
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from datetime import date
 from typing import Annotated
 from uuid import UUID
 
@@ -18,9 +19,10 @@ from medassist.schemas import (
     LabResultManualCreate,
     LabResultResponse,
     LabResultUpdate,
+    ValidityStatus,
 )
 from medassist.security import AuditLog
-from medassist.validity import calculate_validity
+from medassist.validity import DEFAULT_WARNING_DAYS, calculate_validity
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +34,8 @@ def create_documents_router(
     get_storage: Callable[..., FileStorage | None],
     get_audit: Callable[..., AuditLog | None],
     qwen: QwenQuestionRefiner | None = None,
+
+    get_validity_rule: Callable[[str], Mapping | None] | None = None,
 ) -> APIRouter:
     router = APIRouter(tags=["documents", "results", "conspect"])
 
@@ -55,6 +59,21 @@ def create_documents_router(
             logger.error("Could not load insights")
             raise HTTPException(503, "Не удалось получить отклонения") from exc
 
+    def document_validity(document: dict) -> tuple[ValidityStatus, date | None]:
+        rule = None
+        if get_validity_rule is not None:
+            rule = get_validity_rule(document.get("document_type", "oak"))
+        warning_days = DEFAULT_WARNING_DAYS
+        if rule is not None and rule.get("warning_days") is not None:
+            warning_days = rule["warning_days"]
+        return calculate_validity(
+            date_issued=document.get("date_issued"),
+            expires_at=document.get("expires_at"),
+            validity_days=rule.get("validity_days") if rule is not None else None,
+            warning_days=warning_days,
+            expires_at_required=bool(rule.get("expires_at_required")) if rule is not None else False,
+        )
+
     @router.get("/documents", response_model=DocumentListResponse)
     def list_documents(
         owner_id: Annotated[str, Depends(get_owner)],
@@ -73,10 +92,7 @@ def create_documents_router(
                 if refreshed:
                     d = refreshed
 
-            v_status, exp_date = calculate_validity(
-                date_issued=d.get("date_issued"),
-                expires_at=d.get("expires_at"),
-            )
+            v_status, exp_date = document_validity(d)
             item_data = dict(d)
             item_data["validity_status"] = v_status
             if exp_date is not None and not item_data.get("expires_at"):
@@ -97,10 +113,7 @@ def create_documents_router(
         if not doc:
             raise HTTPException(404, "Документ не найден или недоступен")
 
-        v_status, exp_date = calculate_validity(
-            date_issued=doc.get("date_issued"),
-            expires_at=doc.get("expires_at"),
-        )
+        v_status, exp_date = document_validity(doc)
         item_data = dict(doc)
         item_data["validity_status"] = v_status
         if exp_date is not None and not item_data.get("expires_at"):
@@ -286,10 +299,7 @@ def create_documents_router(
                     404, f"Документ {doc_id} не найден или принадлежит другому пользователю"
                 )
 
-            v_status, exp_date = calculate_validity(
-                date_issued=d.get("date_issued"),
-                expires_at=d.get("expires_at"),
-            )
+            v_status, exp_date = document_validity(d)
             d_copy = dict(d)
             d_copy["validity_status"] = v_status
             if exp_date and not d_copy.get("expires_at"):

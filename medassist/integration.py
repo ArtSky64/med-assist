@@ -51,6 +51,9 @@ class DocumentRepository(Protocol):
         """Return active rules for the requested codes in stable priority order."""
         ...
 
+    def get_validity_rule(self, document_type: str) -> dict | None:
+        """Active server-side validity rule for a document type."""
+
     def update_lab_result(
         self, *, result_id: UUID, owner_id: str, updates: dict,
     ) -> dict | None:

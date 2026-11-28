@@ -2,7 +2,7 @@ from functools import lru_cache
 
 from pydantic import Field, HttpUrl, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
-from sqlalchemy import URL, create_engine
+from sqlalchemy import URL, Engine, create_engine
 from sqlalchemy.orm import sessionmaker
 
 
@@ -38,10 +38,14 @@ def get_settings() -> Settings:
     return Settings()
 
 
-def make_session_factory(settings: Settings) -> sessionmaker:
+def make_engine(settings: Settings) -> Engine:
     url = URL.create(
         "postgresql+psycopg", username=settings.postgres_user,
         password=settings.postgres_password.get_secret_value(),
         host=settings.postgres_host, port=settings.postgres_port, database=settings.postgres_db,
     )
-    return sessionmaker(create_engine(url, pool_pre_ping=True), expire_on_commit=False)
+    return create_engine(url, pool_pre_ping=True)
+
+
+def make_session_factory(settings: Settings) -> sessionmaker:
+    return sessionmaker(make_engine(settings), expire_on_commit=False)
