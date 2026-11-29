@@ -4,24 +4,43 @@ from datetime import date
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
+from sqlalchemy.exc import SQLAlchemyError
 
 from medassist.conspect_service import generate_questions, render_conspect_pdf
+from medassist.insights_service import (
+    describe_results,
+    explain_result,
+    get_insights,
+    load_deficiency_rules,
+)
 from medassist.integration import DocumentRepository, FileStorage, expire_stale_processing
+from medassist.qwen import QwenQuestionRefiner
 from medassist.schemas import (
     ConfirmResponse,
     DoctorQuestionResponse,
     DocumentItem,
     DocumentListResponse,
+    IndicatorHistoryResponse,
+    InsightResponse,
     LabResultManualCreate,
     LabResultResponse,
     LabResultUpdate,
+    ResultExplanationResponse,
     ValidityStatus,
 )
 from medassist.security import AuditLog
 from medassist.validity import DEFAULT_WARNING_DAYS, calculate_validity
 
 logger = logging.getLogger(__name__)
+_QWEN_STATUS_HEADERS = {
+    "X-Qwen-Status": {
+        "schema": {
+            "type": "string",
+            "enum": ["consent_required", "disabled", "unavailable", "rejected", "used", "not_applicable"],
+        },
+    },
+}
 
 
 def create_documents_router(
@@ -30,6 +49,7 @@ def create_documents_router(
     get_repository: Callable[..., DocumentRepository | None],
     get_storage: Callable[..., FileStorage | None],
     get_audit: Callable[..., AuditLog | None],
+    qwen: QwenQuestionRefiner | None = None,
     get_validity_rule: Callable[[str], Mapping | None] | None = None,
 ) -> APIRouter:
     router = APIRouter(tags=["documents", "results", "conspect"])
@@ -40,6 +60,66 @@ def create_documents_router(
         if repo is None:
             raise HTTPException(503, "Хранилище данных недоступно")
         return repo
+
+    @router.get("/insights/me", response_model=list[InsightResponse])
+    def list_my_insights(
+        owner_id: Annotated[str, Depends(get_owner)],
+        repo: Annotated[DocumentRepository, Depends(require_repository)],
+    ) -> list[InsightResponse]:
+        if not owner_id:
+            raise HTTPException(401, "Требуется аутентификация")
+        try:
+            return get_insights(repo, owner_id=owner_id)
+        except Exception as exc:
+            logger.error("Could not load insights")
+            raise HTTPException(503, "Не удалось получить отклонения") from exc
+
+    @router.get("/insights/me/history/{indicator_code}", response_model=IndicatorHistoryResponse)
+    def indicator_history(
+        indicator_code: str,
+        owner_id: Annotated[str, Depends(get_owner)],
+        repo: Annotated[DocumentRepository, Depends(require_repository)],
+        unit: Annotated[str, Query(min_length=1, max_length=32)],
+        limit: Annotated[int, Query(ge=1, le=100)] = 50,
+        offset: Annotated[int, Query(ge=0, le=2_147_483_647)] = 0,
+    ) -> IndicatorHistoryResponse:
+        if not owner_id:
+            raise HTTPException(401, "Требуется аутентификация")
+        code = indicator_code.strip()
+        unit = unit.strip()
+        if not code or len(code) > 64 or not unit or "\x00" in code + unit:
+            raise HTTPException(422, "Укажите код показателя и единицу измерения")
+        code = code if code.startswith("manual_") else code.upper()
+        try:
+            rows, total = repo.list_indicator_history(
+                owner_id=owner_id, indicator_code=code, unit=unit, limit=limit, offset=offset,
+            )
+            return IndicatorHistoryResponse(
+                items=describe_results(repo, rows), total=total, limit=limit, offset=offset,
+            )
+        except SQLAlchemyError as exc:
+            raise HTTPException(503, "История показателя недоступна") from exc
+
+    @router.get(
+        "/documents/{document_id}/results/{result_id}/explanation",
+        response_model=ResultExplanationResponse,
+    )
+    def result_explanation(
+        document_id: UUID,
+        result_id: UUID,
+        owner_id: Annotated[str, Depends(get_owner)],
+        repo: Annotated[DocumentRepository, Depends(require_repository)],
+    ) -> ResultExplanationResponse:
+        if not owner_id:
+            raise HTTPException(401, "Требуется аутентификация")
+        try:
+            results = repo.get_document_results(document_id=document_id, owner_id=owner_id)
+            for row in results or ():
+                if str(row["id"]) == str(result_id):
+                    return explain_result(describe_results(repo, [row])[0])
+        except SQLAlchemyError as exc:
+            raise HTTPException(503, "Объяснение показателя недоступно") from exc
+        raise HTTPException(404, "Результат не найден")
 
     def document_validity(document: dict) -> tuple[ValidityStatus, date | None]:
         rule = None
@@ -134,6 +214,8 @@ def create_documents_router(
             raise HTTPException(
                 422, "Нижняя граница референса должна быть меньше или равна верхней (ref_min <= ref_max)"
             )
+        if {"ref_min", "ref_max", "ref_sex"} & update_dict.keys():
+            update_dict["ref_text"] = None
 
         updated = repo.update_lab_result(
             result_id=result_id,
@@ -302,31 +384,79 @@ def create_documents_router(
         events = repo.get_medical_events(owner_id=owner_id, significant_only=True)
         return docs, all_results, events
 
-    @router.get("/conspect/questions", response_model=list[DoctorQuestionResponse])
+    def build_conspect_questions(
+        docs: list[dict],
+        results: list[dict],
+        events: list[dict],
+        owner_id: str,
+        repo: DocumentRepository,
+        audit: AuditLog | None,
+        consent: bool,
+    ) -> tuple[list[DoctorQuestionResponse], str]:
+        rules = load_deficiency_rules(repo, results)
+        failures: set[str] = set()
+        refine = qwen.for_conspect(
+            owner_id=owner_id, audit=audit, on_failure=failures.add,
+        ) if consent and qwen else None
+        questions = generate_questions(
+            documents=docs, results=results, medical_events=events, rules_by_code=rules,
+            refine_question=refine,
+        )
+        if not consent:
+            status = "consent_required"
+        elif not qwen:
+            status = "disabled"
+        elif "qwen_unavailable" in failures:
+            status = "unavailable"
+        elif failures:
+            status = "rejected"
+        elif any(question.generated_by == "qwen" for question in questions):
+            status = "used"
+        else:
+            status = "not_applicable"
+        return questions, status
+
+    @router.get(
+        "/conspect/questions", response_model=list[DoctorQuestionResponse],
+        responses={200: {"headers": _QWEN_STATUS_HEADERS}},
+    )
     def get_conspect_questions(
+        response: Response,
         owner_id: Annotated[str, Depends(get_owner)],
         repo: Annotated[DocumentRepository, Depends(require_repository)],
+        audit: Annotated[AuditLog | None, Depends(get_audit)],
         document_ids: list[UUID] = Query(...),
+        ai_consent: Annotated[bool, Header(alias="X-External-AI-Consent")] = False,
     ) -> list[DoctorQuestionResponse]:
         docs, all_results, events = load_and_validate_conspect_data(
             document_ids, owner_id, repo
         )
-        questions = generate_questions(
-            documents=docs, results=all_results, medical_events=events
+        questions, status = build_conspect_questions(
+            docs, all_results, events, owner_id, repo, audit, ai_consent,
         )
+        response.headers["X-Qwen-Status"] = status
+        response.headers["Cache-Control"] = "private, no-store"
         return questions
 
-    @router.get("/conspect/pdf")
+    @router.get(
+        "/conspect/pdf", response_class=Response,
+        responses={200: {
+            "headers": _QWEN_STATUS_HEADERS,
+            "content": {"application/pdf": {"schema": {"type": "string", "format": "binary"}}},
+        }},
+    )
     def get_conspect_pdf(
         owner_id: Annotated[str, Depends(get_owner)],
         repo: Annotated[DocumentRepository, Depends(require_repository)],
+        audit: Annotated[AuditLog | None, Depends(get_audit)],
         document_ids: list[UUID] = Query(...),
+        ai_consent: Annotated[bool, Header(alias="X-External-AI-Consent")] = False,
     ) -> Response:
         docs, all_results, events = load_and_validate_conspect_data(
             document_ids, owner_id, repo
         )
-        questions = generate_questions(
-            documents=docs, results=all_results, medical_events=events
+        questions, status = build_conspect_questions(
+            docs, all_results, events, owner_id, repo, audit, ai_consent,
         )
         pdf_bytes = render_conspect_pdf(
             documents=docs,
@@ -337,7 +467,10 @@ def create_documents_router(
         return Response(
             content=pdf_bytes,
             media_type="application/pdf",
-            headers={"Content-Disposition": 'inline; filename="conspect.pdf"'},
+            headers={
+                "Content-Disposition": 'inline; filename="conspect.pdf"',
+                "X-Qwen-Status": status, "Cache-Control": "private, no-store",
+            },
         )
 
     return router

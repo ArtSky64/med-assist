@@ -15,7 +15,7 @@ docker compose ps
 
 FastAPI доступен на `http://127.0.0.1:8000/docs`. Порт меняется через `BACKEND_PORT`. PostgreSQL 16 и MinIO доступны внутри сети Compose. Расширение pgvector включается при инициализации новой БД. Compose собирает MinIO из [зафиксированного релиза исходного кода](https://github.com/minio/minio/releases/tag/RELEASE.2025-10-15T17-29-55Z).
 
-Одноразовый сервис `migrate` применяет общую схему, патч для справочника дефицитов и идемпотентный seed к той же БД до старта API. SQL также монтируется в `docker-entrypoint-initdb.d` для первичной инициализации, но `migrate` нужен для уже существующего volume: `down -v` не является штатным способом обновления и удалит данные. Повторный `docker compose up --build --wait` безопасен.
+Одноразовый сервис `migrate` применяет общую схему, патчи `03_deficiency_rules.sql`, `04_indicator_history.sql`, `05_search_embeddings.sql` и идемпотентный seed к той же БД до старта API. SQL также монтируется в `docker-entrypoint-initdb.d` для первичной инициализации, но `migrate` нужен для уже существующего volume: `down -v` не является штатным способом обновления и удалит данные. Повторный `docker compose up --build --wait` безопасен.
 
 ## Локальный запуск и проверки
 
@@ -44,6 +44,38 @@ $env:MEDASSIST_TEST_DSN = "postgresql+psycopg://medassist:PASSWORD@127.0.0.1:543
 Тесты upload работают с FastAPI и явными тестовыми реализациями зависимостей. Тест `tests/test_postgres_repository.py` пропускается без `MEDASSIST_TEST_DSN` и проверяет реальный цикл документов на уже мигрированной PostgreSQL, включая `/conspect/questions` и `/conspect/pdf`. Benchmark измеряет последовательный разбор пятистраничного PDF и upload через ASGI TestClient. Результат upload характеризует локальный путь с тестовым хранилищем и репозиторием. Замер с JWT и MinIO требуется после подключения аутентификации.
 
 ## Подключение к общему приложению
+
+### Обновление embeddings справочника
+
+Примените общую схему БД: миграции `03`–`05` уже добавляют поля поиска и
+историю. Для локального запуска используйте Python из того же окружения, что и
+backend.
+
+```sh
+python -m medassist.catalog_embeddings --catalog-sql путь/к/seed.sql --seed-reference-rules
+python -m medassist.catalog_embeddings
+```
+
+Первая команда применяет доверенный SQL-файл справочника, добавляет четыре
+правила К3 и заполняет векторы. Для повторного запуска используются те же ID правил.
+Если справочник уже заполнен, правила можно добавить одним флагом
+`--seed-reference-rules`. Вторая команда обновляет векторы после изменений, внесённых отдельно. В Compose
+уже внесённые изменения можно проиндексировать командой
+`docker compose exec backend python -m medassist.catalog_embeddings`. Параметр
+`--catalog-sql -` позволяет передать SQL через stdin, например из хоста с
+`docker compose exec -T`.
+
+Команда использует настройки `EMBEDDINGS_URL`, `EMBEDDINGS_MODEL` и при
+необходимости `EMBEDDINGS_API_KEY`. В embeddings попадают только справочные
+поля активных показателей и правил. Существующий вектор переиспользуется, если
+исходный текст и настройки модели совпадают. Если API недоступен, seed и
+обновления сохраняются, а записи без актуального вектора доступны текстовому
+поиску. Повторный запуск заполнит пропущенные векторы. Без настроенного
+endpoint команда применяет SQL и пропускает генерацию.
+
+Qwen выключен по умолчанию. Для вызова внешней модели нужны `QWEN_ENABLED=true`, `QWEN_URL`, `QWEN_MODEL` и при необходимости `QWEN_API_KEY`, а также явный заголовок `X-External-AI-Consent: true` на `/conspect/questions` и `/conspect/pdf`. Без согласия используются шаблонные вопросы, а ответ содержит `X-Qwen-Status: consent_required`. Поиск обращается к внешнему embeddings API только при настроенном `EMBEDDINGS_URL` и том же заголовке согласия; иначе работает текстовый поиск.
+
+### Настройки приложения
 
 Штатный `medassist.main:app` запускает OpenAPI и отвечает `503` на корректно сформированную загрузку до подключения JWT. Для рабочей сборки вызовите `create_default_app(authenticate=...)`: он создаёт `PostgresDocumentRepository`, MinIO и аудит в PostgreSQL и передаёт их в `create_app`. Для тестовых реализаций можно напрямую вызвать `create_app(authenticate=..., repository=..., storage=..., audit=..., aliases=...)`. JWT-адаптер остаётся за ответственным за авторизацию; демо-пользователь для медицинских данных не предусмотрен. Параметры и требования к транзакциям описаны в [docs/api.md](docs/api.md).
 

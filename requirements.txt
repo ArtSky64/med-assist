@@ -7,4 +7,6 @@ PyMuPDF>=1.26.7,<2
 SQLAlchemy>=2.0,<2.1
 psycopg[binary]>=3.2,<4
 minio>=7.2,<8
+httpx>=0.28,<1
+
 reportlab>=4.2,<5

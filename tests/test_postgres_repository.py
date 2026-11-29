@@ -8,9 +8,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
+from medassist.config import Settings
 from medassist.main import create_app
 from medassist.postgres_repository import PostgresDocumentRepository
 from medassist.schemas import LabResult, ParseResult
+from medassist.search import CatalogSearch
 
 DSN = os.getenv("MEDASSIST_TEST_DSN")
 pytestmark = [
@@ -109,7 +111,22 @@ def test_full_document_cycle_is_owner_scoped(repository):
             )
 
         query = [("document_ids", str(document_id))]
-        with TestClient(create_app(authenticate=lambda: str(owner), repository=repo)) as client:
+        settings = Settings(_env_file=None, embeddings_url=None, qwen_enabled=False)
+        with TestClient(create_app(
+            authenticate=lambda: str(owner), repository=repo, settings=settings,
+            catalog_search=CatalogSearch(sessions, settings),
+        )) as client:
+            search = client.get("/search", params={"q": "Hb"})
+            assert search.status_code == 200, search.text
+            assert search.json()["used_fallback"] is True
+            assert search.json()["items"][0]["indicator_code"] == "HGB"
+            history = client.get("/insights/me/history/HGB", params={"unit": "г/л"})
+            assert history.status_code == 200, history.text
+            assert history.json()["total"] == 1
+            assert history.json()["items"][0]["indicator_name"] == "Гемоглобин"
+            explanation = client.get(f"/documents/{document_id}/results/{result_id}/explanation")
+            assert explanation.status_code == 200, explanation.text
+            assert explanation.json()["context_status"] == "available"
             questions_response = client.get("/conspect/questions", params=query)
             assert questions_response.status_code == 200, questions_response.text
             questions = questions_response.json()

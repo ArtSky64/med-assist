@@ -19,7 +19,9 @@ from medassist.documents_router import create_documents_router
 from medassist.integration import DocumentRepository, FileStorage, MinioStorage
 from medassist.parser import ALIASES, MAX_BYTES, InvalidPDF, extract_pages, parse_pages
 from medassist.postgres_repository import PostgresDocumentRepository
+from medassist.qwen import QwenQuestionRefiner
 from medassist.schemas import ParseResult, Template, UploadResult
+from medassist.search import CatalogSearch, create_search_router
 from medassist.security import AuditAction, AuditLog, AuditOutcome, RateLimiter
 
 logger = logging.getLogger(__name__)
@@ -79,6 +81,7 @@ def create_app(
     storage: FileStorage | None = None,
     audit: AuditLog | None = None,
     aliases: Mapping[str, str] = ALIASES,
+    catalog_search: CatalogSearch | None = None,
     get_validity_rule: Callable[[str], Mapping | None] | None = None,
 ) -> FastAPI:
     settings = settings or get_settings()
@@ -87,6 +90,7 @@ def create_app(
     if get_validity_rule is None and hasattr(repository, "get_validity_rule"):
         get_validity_rule = repository.get_validity_rule
     limiter = RateLimiter(settings.upload_limit, settings.rate_window_seconds)
+    effective_authenticate = authenticate or current_owner
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -100,17 +104,24 @@ def create_app(
     app.add_middleware(
         CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type"],
+        allow_headers=["Authorization", "Content-Type", "X-External-AI-Consent"],
+        expose_headers=["X-Qwen-Status"],
     )
 
     docs_router = create_documents_router(
-        get_owner=authenticate or current_owner,
+        get_owner=effective_authenticate,
         get_repository=lambda: repository,
         get_storage=lambda: storage,
         get_audit=lambda: audit,
+        qwen=QwenQuestionRefiner(settings) if settings.qwen_enabled else None,
         get_validity_rule=get_validity_rule,
     )
     app.include_router(docs_router)
+    app.include_router(create_search_router(
+        get_owner=effective_authenticate,
+        catalog_search=catalog_search or CatalogSearch(make_session_factory(settings), settings),
+        settings=settings,
+    ))
 
     @app.post(
         UPLOAD_PATH, response_model=UploadResult, status_code=201,
@@ -126,7 +137,7 @@ def create_app(
         },
     )
     async def upload(
-        owner_id: Annotated[str, Depends(authenticate or current_owner)],
+        owner_id: Annotated[str, Depends(effective_authenticate)],
         file: Annotated[UploadFile, File()],
         template: Annotated[Template | None, Form()] = None,
         measured_at: Annotated[date | datetime | None, Form()] = None,
@@ -261,6 +272,7 @@ def create_default_app(
         storage=MinioStorage(settings),
         audit=AuditLog(repository.record_audit_event),
         aliases=aliases,
+        catalog_search=CatalogSearch(session_factory, settings),
     )
 
 

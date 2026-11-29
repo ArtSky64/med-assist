@@ -44,10 +44,18 @@ class DocumentRepository(Protocol):
         ...
 
     def list_confirmed_results(self, *, owner_id: str) -> list[dict]:
-        """Confirmed results joined to documents owned by owner_id."""
+        """Return confirmed results joined to documents owned by owner_id."""
+        ...
+
+    def list_indicator_history(
+        self, *, owner_id: str, indicator_code: str, unit: str, limit: int, offset: int,
+    ) -> tuple[list[dict], int]:
+        """Return a chronologically ordered page of dated, comparable measurements."""
+        ...
 
     def list_deficiency_rules(self, *, indicator_codes: set[str]) -> list[dict]:
-        """Active catalog rules for the requested indicator codes."""
+        """Return active rules for the requested codes in stable priority order."""
+        ...
 
     def get_validity_rule(self, document_type: str) -> dict | None:
         """Active server-side validity rule for a document type."""

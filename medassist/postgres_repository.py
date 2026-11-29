@@ -26,6 +26,7 @@ from sqlalchemy import (
     func,
     insert,
     select,
+    true,
     update,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -74,6 +75,13 @@ lab_templates = Table(
     Column("id", SqlUUID(as_uuid=True), primary_key=True),
     Column("code", String(32), nullable=False),
     Column("is_active", Boolean, nullable=False),
+)
+
+indicator_dict = Table(
+    "indicator_dict",
+    metadata,
+    Column("indicator_code", String(64), primary_key=True),
+    Column("ru_name", String(255), nullable=False),
 )
 
 lab_results = Table(
@@ -439,7 +447,8 @@ class PostgresDocumentRepository:
             if doc_id is None:
                 return None
             rows = session.execute(
-                select(lab_results)
+                select(lab_results, indicator_dict.c.ru_name.label("indicator_name"))
+                .outerjoin(indicator_dict, lab_results.c.indicator_code == indicator_dict.c.indicator_code)
                 .where(
                     lab_results.c.document_id == document_id,
                     lab_results.c.user_id == owner,
@@ -448,27 +457,54 @@ class PostgresDocumentRepository:
             ).mappings().all()
         return [_format_result(row) for row in rows]
 
+    def _confirmed_results_query(self, owner: UUID):
+        return (
+            select(lab_results, indicator_dict.c.ru_name.label("indicator_name"))
+            .join(
+                documents,
+                and_(
+                    lab_results.c.document_id == documents.c.id,
+                    lab_results.c.user_id == documents.c.user_id,
+                ),
+            )
+            .outerjoin(indicator_dict, lab_results.c.indicator_code == indicator_dict.c.indicator_code)
+            .where(lab_results.c.user_id == owner, lab_results.c.is_confirmed_by_user.is_(True))
+        )
+
     def list_confirmed_results(self, *, owner_id: str) -> list[dict]:
         owner = _owner_uuid(owner_id)
         if owner is None:
             return []
         with self._sessions() as session:
             rows = session.execute(
-                select(lab_results)
-                .join(
-                    documents,
-                    and_(
-                        lab_results.c.document_id == documents.c.id,
-                        lab_results.c.user_id == documents.c.user_id,
-                    ),
-                )
-                .where(
-                    lab_results.c.user_id == owner,
-                    lab_results.c.is_confirmed_by_user.is_(True),
-                )
-                .order_by(lab_results.c.measured_at, lab_results.c.created_at)
+                self._confirmed_results_query(owner)
+                .order_by(lab_results.c.measured_at, lab_results.c.created_at, lab_results.c.id)
             ).mappings().all()
         return [_format_result(row) for row in rows]
+
+    def list_indicator_history(
+        self, *, owner_id: str, indicator_code: str, unit: str, limit: int, offset: int,
+    ) -> tuple[list[dict], int]:
+        owner = _owner_uuid(owner_id)
+        if owner is None:
+            return [], 0
+        matching = self._confirmed_results_query(owner).where(
+            lab_results.c.indicator_code == indicator_code,
+            func.btrim(lab_results.c.unit) == unit,
+            lab_results.c.measured_at.is_not(None),
+            lab_results.c.value.is_not(None),
+        ).cte("matching")
+        page = (
+            select(matching).order_by(matching.c.measured_at, matching.c.id)
+            .limit(limit).offset(offset).subquery()
+        )
+        totals = select(func.count().label("total")).select_from(matching).subquery()
+        with self._sessions() as session:
+            rows = session.execute(
+                select(totals.c.total, page).select_from(totals.outerjoin(page, true()))
+                .order_by(page.c.measured_at, page.c.id)
+            ).mappings().all()
+        return [_format_result(row) for row in rows if row["id"] is not None], rows[0]["total"]
 
     def list_deficiency_rules(self, *, indicator_codes: set[str]) -> list[dict]:
         if not indicator_codes:
@@ -500,7 +536,7 @@ class PostgresDocumentRepository:
         owner = _owner_uuid(owner_id)
         if owner is None:
             return None
-        allowed = {"value", "unit", "ref_min", "ref_max", "ref_sex"}
+        allowed = {"value", "unit", "ref_min", "ref_max", "ref_sex", "ref_text"}
         values = {key: value for key, value in updates.items() if key in allowed}
         if "ref_sex" in values:
             values["ref_sex"] = _sex_to_db(values["ref_sex"])

@@ -24,6 +24,7 @@ class MemoryDocuments:
         self.result_id_map: dict[UUID, tuple[UUID, str]] = {}
         self.medical_events: list[dict] = []
         self.doctor_questions: list[dict] = []
+        self.deficiency_rules: list[dict] = []
         self.finishes: list[ParseResult | None] = []
 
     def create_processing(
@@ -114,14 +115,25 @@ class MemoryDocuments:
 
     def list_confirmed_results(self, *, owner_id: str) -> list[dict]:
         return [
-            dict(row)
-            for (doc_id, _), row in self.results.items()
-            if self.docs.get(doc_id, {}).get("owner_id") == owner_id
-            and row.get("is_confirmed_by_user")
+            dict(row) for (document_id, _), row in self.results.items()
+            if self.docs.get(document_id, {}).get("owner_id") == owner_id
+            and row.get("is_confirmed_by_user") is True
         ]
 
     def list_deficiency_rules(self, *, indicator_codes: set[str]) -> list[dict]:
-        return []
+        return [
+            dict(rule) for rule in self.deficiency_rules
+            if rule["indicator_code"] in indicator_codes and rule.get("is_active", True)
+        ]
+
+    def list_indicator_history(self, *, owner_id, indicator_code, unit, limit, offset):
+        rows = [
+            row for row in self.list_confirmed_results(owner_id=owner_id)
+            if row["indicator_code"] == indicator_code and (row.get("unit") or "").strip() == unit
+            and row.get("value") is not None and row.get("measured_at") is not None
+        ]
+        rows.sort(key=lambda row: (row["measured_at"], row["id"]))
+        return rows[offset:offset + limit], len(rows)
 
     def get_validity_rule(self, document_type: str) -> dict | None:
         return None

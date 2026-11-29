@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import Field, SecretStr
+from pydantic import Field, HttpUrl, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL, Engine, create_engine
 from sqlalchemy.orm import sessionmaker
@@ -22,6 +22,14 @@ class Settings(BaseSettings):
     login_limit: int = Field(default=10, gt=0)
     upload_limit: int = Field(default=10, gt=0)
     search_limit: int = Field(default=60, gt=0)
+    embeddings_url: HttpUrl | None = None
+    embeddings_model: str = ""
+    embeddings_api_key: SecretStr = SecretStr("")
+    embeddings_timeout_seconds: float = Field(default=5, gt=0)
+    qwen_enabled: bool = False
+    qwen_url: HttpUrl | None = None
+    qwen_model: str = ""
+    qwen_api_key: SecretStr = SecretStr("")
     rate_window_seconds: int = Field(default=60, gt=0)
 
 

@@ -54,6 +54,8 @@ services:
       - ./infrastructure/database-local/database/01_schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
       - ./infrastructure/database-local/database/02_seed.sql:/docker-entrypoint-initdb.d/02_seed.sql:ro
       - ./infrastructure/database-local/database/03_deficiency_rules.sql:/docker-entrypoint-initdb.d/03_deficiency_rules.sql:ro
+      - ./infrastructure/database-local/database/04_indicator_history.sql:/docker-entrypoint-initdb.d/04_indicator_history.sql:ro
+      - ./infrastructure/database-local/database/05_search_embeddings.sql:/docker-entrypoint-initdb.d/05_search_embeddings.sql:ro
     healthcheck:
       test: ["CMD-SHELL", 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
       interval: 5s
