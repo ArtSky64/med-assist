@@ -329,8 +329,6 @@ def create_documents_router(
                 except Exception as exc:
                     logger.warning("Could not delete file %s during account deletion: %s", k, exc)
 
-        repo.anonymize_audit_log(owner_id=owner_id)
-
         if audit is not None:
             try:
                 audit.record(

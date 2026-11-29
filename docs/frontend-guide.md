@@ -38,7 +38,7 @@ CORS_ORIGINS=["http://localhost:5173","http://127.0.0.1:5173"]
 
 > Контракт ниже активен: `medassist.main:app` создаётся через `create_default_app()`, подключает PostgreSQL-репозитории документов и identity, MinIO, аудит и JWT. [openapi.json](./openapi.json) сгенерирован из этого приложения и содержит все перечисленные маршруты. `GET /healthz` — liveness, `GET /readyz` — readiness (проверяет БД и MinIO; `503` до завершения миграции/seed или при недоступности зависимостей).
 
-- **Схема авторизации**: `BearerAuth` — заголовок `Authorization: Bearer <access_token>`.
+- **Схема авторизации**: `HTTPBearer` — заголовок `Authorization: Bearer <access_token>`.
 - **Публичные эндпоинты (без токена)**:
   - `POST /auth/register`
   - `POST /auth/login`
@@ -163,7 +163,7 @@ CORS_ORIGINS=["http://localhost:5173","http://127.0.0.1:5173"]
   - Переводит все строки документа в `is_confirmed_by_user = true`, `needs_review = false` и возвращает `{ document_id, confirmed_count }`.
   - Качественные показатели (где `value === null`, но заполнен `raw_value`) также подтверждаются этим запросом.
 - **`POST /documents/{id}/results`** (ручное добавление):
-  - Добавляет строку с `source: "manual"` и `is_confirmed_by_user: true`.
+  - Добавляет строку с `source: "manual"`, `needs_review: true` и `is_confirmed_by_user: false`; для попадания в аналитику и конспект нужно подтверждение через `POST /documents/{id}/confirm`.
   - Повторный `indicator_code` в том же документе возвращает `409`.
   - Канонические коды показателей из справочника БД: `HGB`, `RBC`, `HCT`, `PLT`, `WBC`, `MCV`, `MCH`, `MCHC`, `RDW`, `RDW_CV`, `RDW_SD`, `MPV`, `NEUT_ABS`, `NEUT_PCT`, `LYMPH_ABS`, `LYMPH_PCT`, `MONO_ABS`, `MONO_PCT`, `EOS_ABS`, `EOS_PCT`, `BASO_ABS`, `BASO_PCT`, `FERRITIN`, `IRON`, `B12`, `FOLATE`, `VITAMIN_D`, `TSH` (не смешивать `RDW` с `RDW_CV` / `RDW_SD`).
 

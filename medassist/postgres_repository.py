@@ -29,7 +29,7 @@ from sqlalchemy import (
     true,
     update,
 )
-from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.dialects.postgresql import INET, JSONB
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import sessionmaker
 
@@ -175,10 +175,18 @@ audit_log = Table(
     Column("action", String(64), nullable=False),
     Column("entity_type", String(64)),
     Column("entity_id", SqlUUID(as_uuid=True)),
-    Column("ip_address", String(64)),
+    Column("ip_address", INET),
     Column("user_agent", Text),
     Column("created_at", DateTime(timezone=True), nullable=False),
 )
+
+
+def _anonymize_audit_rows(session, owner: UUID) -> None:
+    session.execute(
+        update(audit_log)
+        .where(audit_log.c.user_id == owner)
+        .values(user_id=None, ip_address=None, user_agent=None, entity_id=None)
+    )
 
 
 def _owner_uuid(owner_id: str) -> UUID | None:
@@ -684,6 +692,7 @@ class PostgresDocumentRepository:
                     select(documents.c.file_key).where(documents.c.user_id == owner)
                 ).all()
             )
+            _anonymize_audit_rows(session, owner)
             session.execute(delete(users).where(users.c.id == owner))
         return keys
 
@@ -768,11 +777,7 @@ class PostgresDocumentRepository:
         if owner is None:
             return
         with self._sessions() as session, session.begin():
-            session.execute(
-                update(audit_log)
-                .where(audit_log.c.user_id == owner)
-                .values(user_id=None, ip_address=None, user_agent=None, entity_id=None)
-            )
+            _anonymize_audit_rows(session, owner)
 
     def record_audit_event(self, event: AuditEvent) -> None:
         actor = _owner_uuid(event.actor_id) if event.actor_id else None

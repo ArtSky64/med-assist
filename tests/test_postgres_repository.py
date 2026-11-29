@@ -41,6 +41,13 @@ def test_full_document_cycle_is_owner_scoped(repository):
             ),
             {"id": owner, "email": f"{owner}@example.test"},
         )
+        audit_id = session.scalar(
+            text(
+                "INSERT INTO audit_log (user_id, action, ip_address, created_at) "
+                "VALUES (:id, 'login', '127.0.0.1', now()) RETURNING id"
+            ),
+            {"id": owner},
+        )
 
     try:
         assert repo.get_validity_rule("oak") is not None
@@ -140,5 +147,19 @@ def test_full_document_cycle_is_owner_scoped(repository):
 
         assert repo.delete_document(document_id=document_id, owner_id=str(owner)) == object_key
         assert repo.get_document(document_id=document_id, owner_id=str(owner)) is None
+
+        assert repo.delete_account(owner_id=str(owner)) is not None
+        with sessions() as session:
+            audit_row = dict(
+                session.execute(
+                    text(
+                        "SELECT user_id, ip_address, user_agent FROM audit_log WHERE id = :id"
+                    ),
+                    {"id": audit_id},
+                ).mappings().one()
+            )
+        assert audit_row["user_id"] is None
+        assert audit_row["ip_address"] is None
+        assert audit_row["user_agent"] is None
     finally:
         repo.delete_account(owner_id=str(owner))
