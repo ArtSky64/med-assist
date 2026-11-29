@@ -4,7 +4,7 @@ FastAPI-модуль загрузки и разбора текстовых PDF �
 
 ## Docker Compose
 
-Скопируйте `.env.example` в `.env`. Задайте локальные значения `POSTGRES_PASSWORD`, `MINIO_ROOT_USER` и `MINIO_ROOT_PASSWORD`. Пароль MinIO должен содержать минимум 8 символов. Затем запустите:
+Скопируйте `.env.example` в `.env`. Задайте локальные значения `POSTGRES_PASSWORD`, `MINIO_ROOT_USER` и `MINIO_ROOT_PASSWORD`. Сгенерируйте секрет командой `python -c "import secrets; print(secrets.token_urlsafe(48))"` и вставьте результат в `JWT_SECRET`. Секрет должен содержать не менее 32 байт; храните его только в `.env` и не добавляйте `.env` в Git. Пароль MinIO должен содержать минимум 8 символов. Затем запустите:
 
 ```sh
 docker compose up --build --wait
@@ -41,7 +41,7 @@ $env:MEDASSIST_TEST_DSN = "postgresql+psycopg://medassist:PASSWORD@127.0.0.1:543
 
 Генератор использует Arial или DejaVu Sans с поддержкой кириллицы. Путь к другому TTF можно задать через `MEDASSIST_FIXTURE_FONT`. При одинаковом шрифте и версии ReportLab результаты воспроизводимы. Из 22 пар PDF/JSON 19 соответствуют сценариям разбора S01–S19 из матрицы Лизы. Эталонные JSON для CI находятся в `tests/fixtures/pdf/expected`. Сценарии валидации загрузки и таймаута покрываются отдельно в pytest. Для S19 используются тестовые алиасы до получения общего seed. Синтетические референсы приведены только для проверки парсера.
 
-Тесты upload работают с FastAPI и явными тестовыми реализациями зависимостей. Тест `tests/test_postgres_repository.py` пропускается без `MEDASSIST_TEST_DSN` и проверяет реальный цикл документов на уже мигрированной PostgreSQL, включая `/conspect/questions` и `/conspect/pdf`. Benchmark измеряет последовательный разбор пятистраничного PDF и upload через ASGI TestClient. Результат upload характеризует локальный путь с тестовым хранилищем и репозиторием. Замер с JWT и MinIO требуется после подключения аутентификации.
+Тесты upload работают с FastAPI и явными тестовыми реализациями зависимостей. Тест `tests/test_postgres_repository.py` пропускается без `MEDASSIST_TEST_DSN` и проверяет реальный цикл документов на уже мигрированной PostgreSQL, включая `/conspect/questions` и `/conspect/pdf`. Benchmark измеряет последовательный разбор пятистраничного PDF и upload через ASGI TestClient. Результат upload характеризует локальный путь с тестовым хранилищем и репозиторием; полный замер с реальными JWT и MinIO выполняется отдельно.
 
 ## Подключение к общему приложению
 
@@ -77,6 +77,6 @@ Qwen выключен по умолчанию. Для вызова внешне�
 
 ### Настройки приложения
 
-Штатный `medassist.main:app` запускает OpenAPI и отвечает `503` на корректно сформированную загрузку до подключения JWT. Для рабочей сборки вызовите `create_default_app(authenticate=...)`: он создаёт `PostgresDocumentRepository`, MinIO и аудит в PostgreSQL и передаёт их в `create_app`. Для тестовых реализаций можно напрямую вызвать `create_app(authenticate=..., repository=..., storage=..., audit=..., aliases=...)`. JWT-адаптер остаётся за ответственным за авторизацию; демо-пользователь для медицинских данных не предусмотрен. Параметры и требования к транзакциям описаны в [docs/api.md](docs/api.md).
+Штатный `medassist.main:app` создаётся через `create_default_app()`: подключены JWT, `PostgresDocumentRepository`, `PostgresIdentityRepository`, MinIO, аудит и поиск. При старте обязателен `JWT_SECRET` не короче 32 байт; при отсутствии секрета импорт приложения завершается ошибкой с явным сообщением. `GET /healthz` отвечает за liveness, `GET /readyz` проверяет БД и MinIO и отдаёт `503`, пока зависимости недоступны. Для тестовых реализаций можно напрямую вызвать `create_app(authenticate=..., identity_repository=..., repository=..., storage=..., audit=..., aliases=...)`. Демо-пользователь для медицинских данных не предусмотрен. Параметры и требования к транзакциям описаны в [docs/api.md](docs/api.md).
 
 Для CORS задайте `CORS_ORIGINS` как JSON-массив точных источников. Без этой переменной список пуст. Лимиты по умолчанию предварительные, на один процесс и на ключ в скользящем окне в 60 секунд. `UPLOAD_LIMIT=10`, `LOGIN_LIMIT=10`, `SEARCH_LIMIT=60`. Upload использует ID аутентифицированного пользователя. Login и search могут создавать свои экземпляры `RateLimiter` с соответствующими настройками.

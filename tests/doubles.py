@@ -15,6 +15,9 @@ class MemoryStorage:
     def remove(self, key: str) -> None:
         self.objects.pop(key, None)
 
+    def ping(self) -> None:
+        return None
+
 
 class MemoryDocuments:
     def __init__(self):

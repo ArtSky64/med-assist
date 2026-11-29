@@ -111,6 +111,8 @@ def expire_stale_processing(
 class FileStorage(Protocol):
     def put(self, key: str, content: bytes) -> None: ...
     def remove(self, key: str) -> None: ...
+    def ping(self) -> None:
+        """Check that the storage backend is reachable."""
 
 
 class MinioStorage:
@@ -139,3 +141,6 @@ class MinioStorage:
 
     def remove(self, key: str) -> None:
         self.client.remove_object(self.bucket, key)
+
+    def ping(self) -> None:
+        self.client.bucket_exists(self.bucket)

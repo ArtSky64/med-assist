@@ -214,7 +214,10 @@ def create_documents_router(
             raise HTTPException(
                 422, "Нижняя граница референса должна быть меньше или равна верхней (ref_min <= ref_max)"
             )
-        if {"ref_min", "ref_max", "ref_sex"} & update_dict.keys():
+        if (
+            {"ref_min", "ref_max", "ref_sex"} & update_dict.keys()
+            and "ref_text" not in update_dict
+        ):
             update_dict["ref_text"] = None
 
         updated = repo.update_lab_result(
