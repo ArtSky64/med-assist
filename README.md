@@ -1,5 +1,8 @@
 # MedAssist backend
 
+Бэкап, восстановление, сверка MinIO с БД и проверка HTTPS описаны в
+[docs/operations.md](docs/operations.md).
+
 FastAPI-модуль загрузки и разбора текстовых PDF с общим анализом крови. Для разработки и проверки используются синтетические данные. Контракт описан в [docs/api.md](docs/api.md).
 
 ## Docker Compose

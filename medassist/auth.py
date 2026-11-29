@@ -121,13 +121,18 @@ def decode_access_token(token: str, *, settings: Settings, now: int | None = Non
         if isinstance(issued_at, bool) or not isinstance(issued_at, int):
             raise ValueError("Missing token issue time")
         current_time = int(time.time()) if now is None else now
-        if expiry <= current_time or issued_at > current_time + 60:
-            raise ValueError("Expired or future token")
+        if expiry <= current_time:
+            raise HTTPException(
+                401, {"code": "TOKEN_EXPIRED", "message": "Срок действия токена истёк."},
+                headers={"WWW-Authenticate": "Bearer"},
+            )
+        if issued_at > current_time + 60:
+            raise ValueError("Future token")
         return str(UUID(subject))
     except (ValueError, TypeError, UnicodeError, binascii.Error, json.JSONDecodeError) as exc:
         raise HTTPException(
             401,
-            "Недействительный или истёкший токен",
+            {"code": "TOKEN_INVALID", "message": "Недействительный токен."},
             headers={"WWW-Authenticate": "Bearer"},
         ) from exc
 
@@ -145,7 +150,7 @@ def create_authenticate(repository, settings: Settings) -> Callable:
         try:
             user = repository.get_user_by_id(owner_id)
         except SQLAlchemyError as exc:
-            logger.exception("Database unavailable while checking an access token")
+            logger.error("Database unavailable while checking an access token")
             raise HTTPException(503, "Хранилище данных недоступно") from exc
         if user is None or not user.get("is_active"):
             raise HTTPException(

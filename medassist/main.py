@@ -14,6 +14,7 @@ from starlette.datastructures import Headers
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from medassist.api_errors import install_error_contract
 from medassist.auth import create_authenticate, require_jwt_secret
 from medassist.config import Settings, get_settings, make_session_factory
 from medassist.documents_router import create_documents_router
@@ -111,8 +112,8 @@ def create_app(
     app.add_middleware(
         CORSMiddleware, allow_origins=settings.cors_origins, allow_credentials=True,
         allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "X-External-AI-Consent"],
-        expose_headers=["X-Qwen-Status"],
+        allow_headers=["Authorization", "Content-Type", "X-External-AI-Consent", "X-Request-ID"],
+        expose_headers=["X-Qwen-Status", "X-Request-ID"],
     )
 
     docs_router = create_documents_router(
@@ -149,12 +150,12 @@ def create_app(
             try:
                 identity_repository.ping()
             except Exception:
-                logger.exception("Readiness database check failed")
+                logger.error("Readiness database check failed")
                 problems.append("database")
             try:
                 storage.ping()
             except Exception:
-                logger.exception("Readiness storage check failed")
+                logger.error("Readiness storage check failed")
                 problems.append("storage")
         if problems:
             raise HTTPException(503, {"status": "not_ready", "problems": problems})
@@ -289,6 +290,7 @@ def create_app(
         await record("success" if result.status == "parsed" else "failed", document_id)
         return UploadResult(document_id=document_id, parsing=result)
 
+    install_error_contract(app, settings.rate_window_seconds, settings.cors_origins)
     return app
 
 

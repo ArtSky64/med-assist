@@ -52,7 +52,7 @@ def create_identity_router(
         try:
             return function(*args, **kwargs)
         except SQLAlchemyError as exc:
-            logger.exception("Identity database operation failed")
+            logger.error("Identity database operation failed")
             raise HTTPException(503, "Хранилище данных недоступно") from exc
 
     def record_login(outcome: str, actor_id: str | None) -> None:
@@ -77,7 +77,9 @@ def create_identity_router(
                 consent_given_at=datetime.now(timezone.utc),
             )
         except DuplicateEmailError as exc:
-            raise HTTPException(409, "Пользователь с таким email уже существует") from exc
+            raise HTTPException(409, {
+                "code": "EMAIL_ALREADY_EXISTS", "message": "Пользователь с таким email уже существует",
+            }) from exc
         return user
 
     @router.post("/auth/login", response_model=TokenResponse)
@@ -97,7 +99,9 @@ def create_identity_router(
         )
         if user is None or not user.get("is_active") or not password_valid:
             record_login("failed", None)
-            raise HTTPException(401, "Неверный email или пароль")
+            raise HTTPException(401, {
+                "code": "INVALID_CREDENTIALS", "message": "Неверный email или пароль",
+            })
 
         user_id = str(user["id"])
         token = create_access_token(user_id=UUID(user_id), settings=settings)

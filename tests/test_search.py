@@ -137,7 +137,9 @@ def test_search_validation_rate_limit_and_database_failure(settings, search, mon
         assert client.get("/search", params={"q": "Hb", "limit": 0}).status_code == 422
         response = client.get("/search", params={"q": "Hb"})
         assert response.status_code == 503
-        assert response.json() == {"detail": "Справочник недоступен"}
+        assert response.json() == {"detail": {
+            "code": "SERVICE_UNAVAILABLE", "message": "Сервис временно недоступен.",
+        }}
         assert client.get("/search", params={"q": "Hb"}).status_code == 429
 
 

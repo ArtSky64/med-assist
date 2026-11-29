@@ -268,7 +268,10 @@ def create_documents_router(
             result_data=data.model_dump(),
         )
         if res == "duplicate":
-            raise HTTPException(409, f"Показатель {data.indicator_code} уже существует в документе")
+            raise HTTPException(409, {
+                "code": "RESULT_ALREADY_EXISTS",
+                "message": "Показатель уже существует в документе.",
+            })
         if not res:
             raise HTTPException(404, "Документ не найден или недоступен")
 
@@ -291,7 +294,7 @@ def create_documents_router(
             try:
                 storage.remove(object_key)
             except Exception as exc:
-                logger.error("Failed to remove file from MinIO: %s", exc)
+                logger.error("Failed to remove file from MinIO")
                 raise HTTPException(503, "Сбой удаления файла из хранилища") from exc
 
         deleted_key = repo.delete_document(document_id=document_id, owner_id=owner_id)
@@ -326,8 +329,8 @@ def create_documents_router(
             for k in keys_to_delete:
                 try:
                     storage.remove(k)
-                except Exception as exc:
-                    logger.warning("Could not delete file %s during account deletion: %s", k, exc)
+                except Exception:
+                    logger.warning("Could not delete a file during account deletion")
 
         if audit is not None:
             try:
@@ -360,9 +363,9 @@ def create_documents_router(
             expire_stale_processing(repo, document_id=doc_id, owner_id=owner_id)
             d = repo.get_document(document_id=doc_id, owner_id=owner_id)
             if not d:
-                raise HTTPException(
-                    404, f"Документ {doc_id} не найден или принадлежит другому пользователю"
-                )
+                raise HTTPException(404, {
+                    "code": "DOCUMENT_NOT_FOUND", "message": "Документ не найден.",
+                })
 
             v_status, exp_date = document_validity(d)
             d_copy = dict(d)

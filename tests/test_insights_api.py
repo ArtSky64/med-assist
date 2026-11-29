@@ -109,7 +109,9 @@ def test_insights_repository_errors_do_not_disclose_details(client, repo, monkey
     monkeypatch.setattr(repo, "list_confirmed_results", unavailable)
     response = client.get("/insights/me", headers={"Authorization": "Bearer synthetic-a"})
     assert response.status_code == 503
-    assert response.json() == {"detail": "Не удалось получить отклонения"}
+    assert response.json() == {"detail": {
+        "code": "SERVICE_UNAVAILABLE", "message": "Сервис временно недоступен.",
+    }}
 
 
 def test_history_and_explanations_respect_context_and_owner(client, repo):
